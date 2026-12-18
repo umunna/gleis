@@ -22,6 +22,7 @@ import asyncio
 import json
 import os
 import sys
+import threading
 import uuid
 from datetime import timedelta
 
@@ -39,6 +40,21 @@ def out(**event) -> None:
 
 async def main() -> None:
     cfg = json.loads(sys.stdin.readline() or "{}")
+    loop = asyncio.get_running_loop()
+    pending: dict[int, asyncio.Future] = {}
+
+    # later stdin lines are Grok's answers: {"rid": n, "answer": "..."}
+    def read_answers() -> None:
+        for line in sys.stdin:
+            try:
+                msg = json.loads(line)
+            except ValueError:
+                continue
+            fut = pending.get(msg.get("rid"))
+            if fut is not None:
+                loop.call_soon_threadsafe(lambda f=fut, a=str(msg.get("answer") or ""): f.done() or f.set_result(a))
+
+    threading.Thread(target=read_answers, daemon=True).start()  # never holds up the exit
     url, key, secret = (os.environ.get(k, "") for k in ("LIVEKIT_URL", "LIVEKIT_API_KEY", "LIVEKIT_API_SECRET"))
     trunk = os.environ.get("LIVEKIT_SIP_TRUNK_ID", "")
     in_app = cfg.get("via") == "app"  # the traveller answers in the Lotse app instead of a phone
@@ -97,7 +113,23 @@ async def main() -> None:
             asyncio.create_task(hang_up(8))
         return "Thanks. Say a short goodbye now."
 
-    tools = [switch_train, keep_train] if kind == "traveller" else [message_delivered]
+    @function_tool
+    async def ask_lotse(question: str) -> str:
+        """Ask Lotse's brain (Grok, with the trip's live data and the EU rules) anything the traveller asks:
+        money, other trains, times, tickets, what happens next. Pass their question in their words.
+        Say the answer it returns, in your own voice, without adding facts."""
+        rid = len(pending) + 1
+        fut = loop.create_future()
+        pending[rid] = fut
+        out(event="ask", rid=rid, question=question[:500])
+        try:
+            return await asyncio.wait_for(fut, 25)
+        except asyncio.TimeoutError:
+            return "Lotse didn't answer in time. Say you'll show it in the app, then ask again whether to switch."
+        finally:
+            pending.pop(rid, None)
+
+    tools = [switch_train, keep_train, ask_lotse] if kind == "traveller" else [message_delivered]
 
     # ---- live captions on the Lotse screen (contact calls: only Lotse's own words) ----
     def on_caption(reader: rtc.TextStreamReader, sender: str) -> None:

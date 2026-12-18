@@ -309,6 +309,11 @@ function ringTraveller(w, s, lines, live) {
     id: w.id, kind: 'traveller', to: process.env.TRAVELLER_PHONE, who: w.traveller || 'Traveller',
     ...(live ? { via: 'app', room: w.liveRoom, peer: 'traveller' } : {}),
     instructions: travellerInstructions(w, lines, live),
+    onAsk: async q => {
+      const a = await questionReply(w, String(q || '').slice(0, 500));
+      step(w, 'Grok answered on the call', `“${String(q).slice(0, 120)}”`, 'Grok, with this trip’s data', true);
+      return a;
+    },
     keyterms: [s.name, w.rescue.best?.name, s.to, s.from, w.contact?.name, 'Lotse'].filter(Boolean),
     onEvent: e => {
       if (e.event === 'dialing') step(w, 'Your phone is ringing', 'Pick up: Lotse will explain and ask.', SRC, true);
@@ -336,8 +341,8 @@ function travellerInstructions(w, lines, live) {
     b ? `- If they agree to switch (yes, sure, do it, go ahead): call switch_train, then say in one sentence that their plan now uses the ${b.departure} ${b.name}${w.contact?.name ? ` and that you're telling ${w.contact.name}` : ''}.`
       : '- There is no faster train. When they acknowledge, call keep_train.',
     '- If they want to stay on their train: call keep_train.',
-    '- If they ask a question, answer in one or two sentences from the facts, then ask again what they want to do.',
-    '- If you cannot answer from the facts, say you will show it in the Lotse app.',
+    '- If they ask ANY question (money, trains, times, tickets, what happens next): call ask_lotse with their question, then say its answer naturally in one or two sentences. Never answer a question yourself, never add facts to the answer.',
+    '- While ask_lotse runs, you may say "One moment, let me check."',
   ].join('\n');
 }
 

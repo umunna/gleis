@@ -31,7 +31,7 @@ async function joinToken(room, identity) {
 
 // Starts one call. onEvent gets {event: dialing|answered|connected|said|decision|delivered|ended|failed, ...}.
 // via: 'app' waits in room `room` for the traveller (identity `peer`) to join from the app.
-function call({ id, kind, to, who, instructions, keyterms, onEvent, via, room, peer }) {
+function call({ id, kind, to, who, instructions, keyterms, onEvent, onAsk, via, room, peer }) {
   const send = e => { try { onEvent(e); } catch (err) { console.error('phone event handler:', err.message); } };
   const inApp = via === 'app';
   const gap = missing(inApp ? APP : NEEDS);
@@ -45,13 +45,21 @@ function call({ id, kind, to, who, instructions, keyterms, onEvent, via, room, p
     while ((i = buf.indexOf('\n')) >= 0) {
       const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
       if (!line.startsWith('{')) continue;
-      try { const e = JSON.parse(line); if (e.event === 'ended' || e.event === 'failed') ended = true; send(e); } catch {}
+      let e; try { e = JSON.parse(line); } catch { continue; }
+      if (e.event === 'ended' || e.event === 'failed') ended = true;
+      if (e.event === 'ask' && onAsk) { // Percept-1 asks; Grok answers; Percept-1 says it
+        Promise.resolve().then(() => onAsk(e.question)).catch(err => 'I couldn’t check that just now (' + err.message + ').')
+          .then(answer => { try { child.stdin.write(JSON.stringify({ rid: e.rid, answer: String(answer || '') }) + '\n'); } catch {} });
+      }
+      send(e);
     }
   });
   child.stderr.on('data', d => { errTail = (errTail + d).slice(-600); });
   child.on('error', e => { if (!ended) { ended = true; send({ event: 'failed', error: 'Couldn’t start the call agent: ' + e.message }); } });
   child.on('exit', code => { if (!ended) send({ event: code ? 'failed' : 'ended', error: code ? `Call agent stopped (${code}). ${errTail.split('\n').filter(Boolean).pop() || ''}` : undefined }); });
-  child.stdin.end(JSON.stringify({ id, kind, to, who, via, room, peer, instructions, keyterms: keyterms || [], voice: process.env.MAZED_VOICE || 'sophie' }) + '\n');
+  child.stdin.on('error', () => {});
+  child.on('exit', () => { try { child.stdin.end(); } catch {} });
+  child.stdin.write(JSON.stringify({ id, kind, to, who, via, room, peer, instructions, keyterms: keyterms || [], voice: process.env.MAZED_VOICE || 'sophie' }) + '\n');
   return { hangUp: () => child.kill('SIGTERM') };
 }
 
