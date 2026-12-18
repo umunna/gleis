@@ -1,9 +1,24 @@
 {
+  "id": "/",
   "name": "Lotse, your trip guide",
   "short_name": "Lotse",
-  "start_url": "/",
+  "description": "Tell Lotse what's happening on your trip. It finds the way, works out what you're owed and tells the people waiting.",
+  "start_url": "/?source=home",
+  "scope": "/",
   "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "any",
   "background_color": "#d9825b",
   "theme_color": "#d9825b",
-  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+  "lang": "en",
+  "categories": ["travel", "navigation", "productivity"],
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Talk to Lotse", "short_name": "Talk", "url": "/?talk=1", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192" }] }
+  ]
 }

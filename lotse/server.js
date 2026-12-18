@@ -14,6 +14,8 @@ const calls = require('./calls');
 const rules = require('./rules');
 const lookups = require('./lookups');
 const guide = require('./guide');
+const converse = require('./converse');
+const stt = require('./voice-stt');
 
 const port = Number(process.env.PORT || 3000);
 const WEB = path.join(__dirname, 'web');
@@ -22,6 +24,14 @@ const okId = id => /^s[a-z0-9]+$/.test(id);
 function json(res, code, body) {
   res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
   res.end(JSON.stringify(body));
+}
+function readRaw(req, limit) {
+  return new Promise((resolve, reject) => {
+    const parts = []; let n = 0;
+    req.on('data', c => { n += c.length; if (n > limit) { reject(new Error('Too large')); req.destroy(); } else parts.push(c); });
+    req.on('end', () => resolve(Buffer.concat(parts)));
+    req.on('error', reject);
+  });
 }
 function readBody(req, limit = 1e6) {
   return new Promise((resolve, reject) => {
@@ -64,6 +74,7 @@ const routes = [
   ['GET', /^\/config$/, (req, res) => json(res, 200, {
     grok: present('XAI_API_KEY'),
     voice: present('XAI_API_KEY') ? 'xai' : 'browser',
+    stt: present('XAI_API_KEY'),
     calls: mazed.mode(),
     flightStatus: present('AERODATABOX_KEY'),
     needsKey: Boolean(process.env.LOTSE_APP_KEY),
@@ -115,6 +126,27 @@ const routes = [
     }
     return json(res, 400, { error: 'mode must be ferry, bus, train or bag' });
   }],
+
+  // One turn of the conversation. Answers at once with an id; steps and the reply stream on /events/:id.
+  ['POST', /^\/chat$/, guarded(async (req, res) => {
+    const b = await readBody(req, 3e5);
+    const text = String(b.text || '').trim().slice(0, 2000);
+    if (!text) return json(res, 400, { error: 'Say something first.' });
+    const where = b.where && isFinite(b.where.lat) && isFinite(b.where.lon) ? { lat: Number(b.where.lat), lon: Number(b.where.lon) } : null;
+    const history = Array.isArray(b.history) ? b.history.slice(-12).map(m => ({ role: m.role === 'lotse' ? 'lotse' : 'me', text: String(m.text || '').slice(0, 1500) })) : [];
+    const state = b.state && typeof b.state === 'object' ? b.state : {};
+    const id = newId();
+    converse.run({ id, text, history, state, where }).catch(e => events.emit(id, 'error', { error: String(e.message || e) }));
+    return json(res, 202, { id });
+  })],
+
+  ['POST', /^\/voice\/stt$/, guarded(async (req, res, url) => {
+    const mime = String(req.headers['content-type'] || 'audio/webm').split(';')[0];
+    if (!/^audio\/|^video\/(mp4|webm)/.test(mime)) return json(res, 415, { error: 'Send audio.' });
+    const buf = await readRaw(req, 15e6);
+    if (buf.length < 800) return json(res, 400, { error: 'I didn’t catch that. Hold on a little longer.' });
+    return json(res, 200, await stt.transcribe(buf, mime, url.searchParams.get('lang') || ''));
+  })],
 
   ['POST', /^\/ask$/, guarded(async (req, res) => {
     const b = await readBody(req, 2e5);

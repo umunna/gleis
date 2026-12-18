@@ -29,7 +29,12 @@ assert.equal(rail(90, ''), 0); // unknown fare: no guess
   const claim = await tools.run('prepare_claim', { amount_eur: 9999 }, ctx);
   assert.ok(claim.error); // no claim before the amount is priced in code
   
-// Ferry
+// Flight delays
+eq(r.airCompensation({ cancelled: false, distanceKm: 577, arrivalDelayMin: 200 }).owedEur, 250, 'delay 3h20 short flight');
+eq(r.airCompensation({ cancelled: false, distanceKm: 577, arrivalDelayMin: 150 }).owedEur, 0, 'delay 2h30 nothing');
+eq(r.airCompensation({ cancelled: false, distanceKm: 4000, arrivalDelayMin: 200 }).owedEur, 300, 'long haul 3-4h half');
+
+  // Ferry
   {
   const f = rules.ferryRights;
   const val = r => r.items.find(x => x.label === 'Compensation');

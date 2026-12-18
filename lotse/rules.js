@@ -2,7 +2,15 @@
 
 function airCompensation({ distanceKm, cancelled, noticeDays, rerouteArrivalDelayMin, extraordinary }) {
   if (!cancelled) {
-    return { owedEur: 0, estimate: false, rule: 'This engine currently prices a cancellation.' };
+    // Long delays pay like cancellations (Sturgeon, C-402/07): 3+ hours late at the destination.
+    const late = Number(arguments[0].arrivalDelayMin);
+    if (!(late >= 180)) {
+      return { owedEur: 0, estimate: false, rule: isFinite(late) && late > 0 ? 'Under 3 hours late at your destination: no EU 261 compensation. Meals can still be owed after 2 hours.' : 'Tell me how late you arrive. EU 261 pays from 3 hours late.' };
+    }
+    let band = distanceKm <= 1500 ? 250 : distanceKm <= 3500 ? 400 : 600;
+    let owed = band === 600 && late < 240 ? 300 : band;
+    if (extraordinary === true) return { owedEur: 0, estimate: false, bandEur: band, rule: 'Airline proved extraordinary circumstances: no compensation. Care can still be owed.' };
+    return { owedEur: owed, estimate: extraordinary !== false, bandEur: band, rule: `EU 261: ${extraordinary === false ? '' : 'estimated '}€${owed} for arriving ${Math.floor(late / 60)} h ${late % 60} min late${extraordinary === false ? '' : ', unless the airline proves extraordinary circumstances'}.`, source: 'Regulation (EC) 261/2004 and the Sturgeon ruling (C-402/07)' };
   }
   if (noticeDays != null && noticeDays >= 14) {
     return { owedEur: 0, estimate: false, rule: 'Told 14 or more days ahead: no cancellation compensation.' };
