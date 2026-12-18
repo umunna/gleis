@@ -11,7 +11,7 @@ Look at the change (`git diff`, plus untracked files) and the code it touches. C
 2. Failure handling: a live service that is down, slow, or returns an empty list.
 3. Untrusted text: station names, railway notices and model output reaching HTML, or request parameters reaching a paid API.
 4. Secrets in code, logs or responses.
-5. For UI: does it match the approved direction in `design/direction.md`, and is it usable by keyboard and at phone width?
+5. For UI: does it match the approved direction in `lotse/design/direction.md`, and is it usable by keyboard and at phone width?
 
 Report a finding only with a concrete input or state and the wrong result it causes. Try to disprove each one before you report it. Style preferences are not findings.
 

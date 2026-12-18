@@ -16,21 +16,12 @@ const definitions = [
     route_id: str('Route id'),
     reason: str('Why this train'),
   }),
-  tool('air_compensation', 'Price the flight cancellation in code. Always use this instead of calculating.', {
-    distance_km: num('Great-circle km'),
-    reroute_delay_min: num('Arrival delay versus the original flight, minutes'),
-  }),
-  tool('hotel_duty', 'Say whether a hotel is needed and what the operator owes.', {
-    night_needed: { type: 'boolean' },
-  }),
-  tool('prepare_claim', 'Prepare the claim text. Never submits.', {
-    amount_eur: num('Estimated euro amount'),
-    rule: str('Rule text'),
-  }),
-  tool('call_contact', 'Call the contact. Requires confirmed=true. Says it is an AI.', {
+  tool('air_compensation', 'Price the flight cancellation in code from the trip and the chosen train. Always use this instead of calculating.', {}),
+  tool('hotel_duty', 'Say whether a hotel is needed tonight and what the airline owes, from the chosen train.', {}),
+  tool('prepare_claim', 'Prepare the claim text from the priced cancellation. Never submits.', {}),
+  tool('call_contact', 'Call the contact. The code places the call only if the traveller confirmed. Says it is an AI.', {
     contact: str('Contact name'),
     message: str('What to say after the AI disclosure'),
-    confirmed: { type: 'boolean' },
   }),
 ];
 
@@ -67,35 +58,46 @@ async function run(name, args, ctx) {
       return { chosen: r, reason: args.reason };
     }
     case 'air_compensation': {
+      // Distance and delay come from the trip and the chosen train, never from the model.
       const result = rules.airCompensation({
-        distanceKm: Number(args.distance_km),
+        distanceKm: Number(ctx.trip.flight.distanceKm),
         cancelled: ctx.trip.flight.status === 'cancelled',
         noticeDays: ctx.trip.flight.noticeDays,
-        rerouteArrivalDelayMin: Number(args.reroute_delay_min),
+        rerouteArrivalDelayMin: rerouteDelayMin(ctx),
         extraordinary: ctx.trip.flight.cause === 'unknown' ? null : ctx.trip.flight.cause === 'extraordinary',
       });
       ctx.air = result;
       return result;
     }
     case 'hotel_duty': {
-      const result = rules.hotelDuty({ mode: 'air', nightNeeded: Boolean(args.night_needed) });
+      const arrival = ctx.chosen && ctx.chosen.arrival;
+      const result = rules.hotelDuty({ mode: 'air', nightNeeded: !arrival || arrival > ctx.trip.needNightIfArrivalAfter });
       ctx.hotel = result;
       return result;
     }
     case 'prepare_claim': {
+      if (!ctx.air) return { error: 'Call air_compensation first.' };
       ctx.claim = {
         submitted: false,
         status: 'ready_for_traveller',
-        text: `Claim for cancelled flight ${ctx.trip.flight.from}-${ctx.trip.flight.to}. ${args.rule} Amount: €${args.amount_eur}. The traveller sends this. Lotse does not file.`,
+        amountEur: ctx.air.owedEur,
+        text: `Claim for cancelled flight ${ctx.trip.flight.from}-${ctx.trip.flight.to}. ${ctx.air.rule} Amount: €${ctx.air.owedEur}. The traveller sends this. Lotse does not file.`,
       };
       return ctx.claim;
     }
     case 'call_contact':
-      ctx.call = await mazed.callContact(args);
+      // The traveller's confirmation comes from the app, never from the model's arguments.
+      ctx.call = await mazed.callContact({ contact: args.contact, message: args.message, confirmed: ctx.confirmCall === true, sessionId: ctx.sessionId });
       return ctx.call;
     default:
       return { error: 'Unknown tool ' + name };
   }
+}
+
+function rerouteDelayMin(ctx) {
+  const arr = ctx.chosen && ctx.chosen.arrivalIso;
+  if (!arr) return null;
+  return Math.max(0, Math.round((new Date(arr) - new Date(ctx.trip.flight.scheduledArr)) / 60000));
 }
 
 module.exports = { definitions, run };

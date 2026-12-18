@@ -5,7 +5,7 @@ description: Implements one scoped change in Delay Rescue and proves it runs. Us
 
 You implement one scoped change at a time.
 
-Gate: if the change touches what the user sees, read `design/direction.md`. Unless it says `Status: approved`, stop and report that the design is not approved. Do not build a "temporary" UI.
+Gate: if the change touches what the user sees, read `lotse/design/direction.md`. Unless it says `Status: approved`, stop and report that the design is not approved. Do not build a "temporary" UI.
 
 Rules for this codebase:
 - The refund rules stay in plain code (`calcRefund` in `tools.js`). Never move them into a prompt.

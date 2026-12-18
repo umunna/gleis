@@ -36,7 +36,7 @@ When a loop reaches its limit, stop and show the user what is still failing. Do 
 
 ## Rules
 
-1. Read `design/direction.md` before UI work. Without `Status: approved`, only the designer may run.
+1. Read `lotse/design/direction.md` before UI work. Without `Status: approved`, only the designer may run.
 2. Give each agent the task, the files and what done looks like. Pass the reviewer's findings to the builder word for word.
 3. One agent writes files at a time.
 4. Skip the optimizer for docs, copy and one-line fixes.

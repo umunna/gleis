@@ -33,18 +33,17 @@ function mockBrain(messages, ctx) {
     ? Math.max(0, Math.round((new Date(chosen.arrivalIso) - new Date(ctx.trip.flight.scheduledArr)) / 60000))
     : 400;
   if (!r.air_compensation) {
-    return call('air_compensation', { distance_km: ctx.trip.flight.distanceKm, reroute_delay_min: delay }, 'Pricing the cancellation in code.');
+    return call('air_compensation', {}, `Pricing the cancellation in code (train arrives ${delay} min after the flight would have).`);
   }
   const night = chosen && chosen.arrival && chosen.arrival > ctx.trip.needNightIfArrivalAfter;
-  if (!r.hotel_duty) return call('hotel_duty', { night_needed: Boolean(night) }, 'Checking the hotel duty.');
+  if (!r.hotel_duty) return call('hotel_duty', {}, night ? 'Checking the hotel duty: arrival is late tonight.' : 'Checking the hotel duty.');
   if (!r.prepare_claim) {
-    return call('prepare_claim', { amount_eur: r.air_compensation.owedEur, rule: r.air_compensation.rule }, 'Preparing the claim. Not sending it.');
+    return call('prepare_claim', {}, 'Preparing the claim. Not sending it.');
   }
   if (!r.call_contact) {
     return call('call_contact', {
       contact: ctx.trip.contact,
       message: `${ctx.trip.traveller}'s flight was cancelled. New plan: ${chosen.name} arriving ${chosen.arrival}.`,
-      confirmed: Boolean(ctx.confirmCall),
     }, ctx.confirmCall ? 'Calling the contact after confirmation.' : 'Waiting for confirmation before any call.');
   }
   const air = r.air_compensation;

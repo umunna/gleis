@@ -1,0 +1,11 @@
+.env
+.env.*
+!.env.example
+node_modules
+data/sessions
+data/memory
+design
+product
+mainprototyp-old-v7
+*.pdf
+*.log
