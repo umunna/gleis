@@ -123,13 +123,14 @@ async def main() -> None:
         pending[rid] = fut
         out(event="ask", rid=rid, question=question[:500])
         try:
-            return await asyncio.wait_for(fut, 25)
+            return await asyncio.wait_for(fut, 45 if kind == "talk" else 25)
         except asyncio.TimeoutError:
-            return "Lotse didn't answer in time. Say you'll show it in the app, then ask again whether to switch."
+            return ("Lotse didn't answer in time. Say sorry, you couldn't check that just now, and ask them to try again."
+                    if kind == "talk" else "Lotse didn't answer in time. Say you'll show it in the app, then ask again whether to switch.")
         finally:
             pending.pop(rid, None)
 
-    tools = [switch_train, keep_train, ask_lotse] if kind == "traveller" else [message_delivered]
+    tools = {"traveller": [switch_train, keep_train, ask_lotse], "talk": [ask_lotse]}.get(kind, [message_delivered])
 
     # ---- live captions on the Lotse screen (contact calls: only Lotse's own words) ----
     def on_caption(reader: rtc.TextStreamReader, sender: str) -> None:
@@ -141,7 +142,7 @@ async def main() -> None:
             track = attrs.get("lk.transcribed_track_id", "")
             phone = room.remote_participants.get(peer)
             from_phone = sender == peer or (phone is not None and track in phone.track_publications)
-            if from_phone and kind != "traveller":
+            if from_phone and kind not in ("traveller", "talk"):
                 return
             out(event="said", speaker="You" if from_phone else "Lotse", text=text)
         asyncio.create_task(read())

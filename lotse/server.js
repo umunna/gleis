@@ -13,6 +13,7 @@ const lookups = require('./lookups');
 const converse = require('./converse');
 const stt = require('./voice-stt');
 const watch = require('./watch');
+const talk = require('./talk');
 
 const port = Number(process.env.PORT || 3000);
 const WEB = path.join(__dirname, 'web');
@@ -103,6 +104,16 @@ const routes = [
   ['GET', /^\/watch\/(s[a-z0-9]+)$/, (req, res, url, m) => { const w = watch.getWatch(m[1]); return w ? json(res, 200, w) : json(res, 404, { error: 'Not watching that trip.' }); }],
   ['POST', /^\/watch\/(s[a-z0-9]+)\/answer$/, guarded(async (req, res, url, m) => { const b = await readBody(req, 2e4); return json(res, 200, await watch.answer(m[1], b.text)); })],
   ['POST', /^\/watch\/(s[a-z0-9]+)\/live$/, guarded(async (req, res, url, m) => { const j = await watch.liveJoin(m[1]); return j ? json(res, 200, j) : json(res, 409, { error: 'Lotse isn’t calling about this trip right now.' }); })],
+  // Talking with Lotse: Percept-1's voice, Grok's answers.
+  ['POST', /^\/talk$/, guarded(async (req, res) => {
+    const b = await readBody(req, 3e5);
+    const history = Array.isArray(b.history) ? b.history.slice(-12).map(m => ({ role: m.role === 'lotse' ? 'lotse' : 'me', text: String(m.text || '').slice(0, 1500) })) : [];
+    const where = b.where && isFinite(b.where.lat) && isFinite(b.where.lon) ? { lat: Number(b.where.lat), lon: Number(b.where.lon) } : null;
+    let t;
+    try { t = talk.start({ history, state: b.state && typeof b.state === 'object' ? b.state : {}, where }); } catch (e) { return json(res, 409, { error: e.message }); }
+    return json(res, 200, { id: t.id, ...(await talk.join(t.id)) });
+  })],
+  ['POST', /^\/talk\/(stalk[a-z0-9]+)\/end$/, guarded(async (req, res, url, m) => { talk.end(m[1]); return json(res, 200, { ok: true }); })],
   ['POST', /^\/watch\/(s[a-z0-9]+)\/check$/, guarded(async (req, res, url, m) => json(res, 200, await watch.checkNow(m[1])))],
   ['POST', /^\/watch\/(s[a-z0-9]+)\/stop$/, guarded(async (req, res, url, m) => json(res, 200, watch.stop(m[1])))],
 

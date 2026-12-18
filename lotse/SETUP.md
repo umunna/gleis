@@ -65,7 +65,7 @@ The traveller only talks to Lotse, by voice or text. There are no forms. `POST /
 - With `XAI_API_KEY`: Grok drives the tools under `prompts/rules.md`.
 - Without it: a rules-based version handles flights, trains, ferries, buses, bags and beds.
 
-**Voice on every browser.** With `XAI_API_KEY`, the app records audio (webm on Chrome, Edge and Firefox; mp4 on Safari and iPhone) and the server transcribes it with xAI (`POST https://api.grok.com/v1/stt`, model `grok-voice-transcribe-2.0`). Without the key it falls back to the browser's own speech recognition (Chrome, Edge, Safari; not Firefox). Replies to spoken questions are read aloud.
+**Voice on every browser.** With `XAI_API_KEY`, the app records audio (webm on Chrome, Edge and Firefox; mp4 on Safari and iPhone) and the server transcribes it with xAI (`POST https://api.grok.com/v1/stt`, model `grok-voice-transcribe-2.0`). Without the key it falls back to the browser's own speech recognition (Chrome, Edge, Safari; not Firefox). With `XAI_API_KEY` plus the Mazed and LiveKit keys, the mic and the circle open a live talk instead: Percept-1 speaks and listens in a call room, and every question goes to Lotse's Grok agent (`POST /talk`, `talk.js`). Only without Mazed are replies read aloud by the browser's own voice.
 
 **Home screen.** The site is an installable web app: manifest, icons (192, 512, maskable, Apple touch icon), favicon and an offline app shell (`sw.js`). On iPhone: Share > Add to Home Screen. On Android: the install prompt or menu > Install app. Microphone and install both need HTTPS, which Vercel and Render give you. Icons are drawn by `node tools/make-icons.js`.
 

@@ -154,7 +154,7 @@ function watchInner(id, c) {
     ${s?.alert ? `<p class="fine">${esc(s.alert)}</p>` : ''}
     <p class="fine">${said}</p>${src}
     ${w.demo ? `<p class="fine muted">${esc(w.demo)}</p>` : ''}
-    <div class="actions">${w.phase === 'calling' && lastIncoming[id] ? `<button class="btn" data-pickup="${esc(id)}">Answer Lotse</button>` : ''}<a class="btn ghost" href="/log.html?id=${encodeURIComponent(id)}" target="_blank" rel="noopener">Action log</a>${active ? `<button class="btn soft" data-stopwatch="${esc(id)}">Stop</button>` : ''}</div>`;
+    <div class="actions">${w.phase === 'calling' && lastIncoming[id] ? `<button class="btn" data-pickup="${esc(id)}">Answer Lotse</button>` : ''}<a class="btn ghost" href="/log.html?id=${encodeURIComponent(id)}">Action log</a>${active ? `<button class="btn soft" data-stopwatch="${esc(id)}">Stop</button>` : ''}</div>`;
 }
 function planHTML(c) {
   const m = c.message;
@@ -213,7 +213,10 @@ function softVoice() {
 }
 try { speechSynthesis.onvoiceschanged = () => {}; speechSynthesis.getVoices(); } catch {}
 
+// The device's own voice is only the offline fallback: with Mazed set up, Percept-1 is Lotse's only voice.
+const deviceVoice = () => config.calls === 'simulated';
 function sayAloud(text) {
+  if (!deviceVoice()) return speakQ.p;
   speakQ.p = speakQ.p.then(() => new Promise(res => {
     const fallback = setTimeout(res, 900 + text.length * 65);
     try {
@@ -246,7 +249,86 @@ function ringtone(on) {
   };
   burst(); ringTimer = setInterval(burst, 2600);
 }
+
+// ---------- talking with Lotse: Percept-1's voice, Grok's answers ----------
+let talk = null;
+const liveVoice = () => config.grok && config.calls !== 'simulated';
+const talkOrListen = () => (liveVoice() ? talkLive() : listen());
+function talkNote(text) { const n = talk && $('[data-livenote]', talk.ov); if (n) n.textContent = text; }
+function talkLine(who, text) {
+  const box = talk && $('[data-lines]', talk.ov);
+  if (!box) return;
+  box.insertAdjacentHTML('beforeend', `<li class="msg ${who === 'You' ? 'me' : 'lotse'}"><div class="bubble">${esc(text)}</div></li>`);
+  box.scrollTop = box.scrollHeight;
+}
+async function talkLive() {
+  if (talk || call) return;
+  talking = false;
+  try { speechSynthesis.cancel(); } catch {}
+  const ov = $('#call');
+  ov.hidden = false;
+  ov.innerHTML = `<div class="sheet center calling" role="dialog" aria-modal="true" aria-labelledby="tlt">
+    ${orbHTML('listening', 'min(34vw, 18vh, 150px)')}
+    <h2 id="tlt">Talking with Lotse</h2>
+    <p class="fine"><span class="glowtxt" data-livenote>Connecting…</span></p>
+    <ol class="thread" data-lines aria-live="polite"></ol>
+    <button class="btn answer" data-hang>Hang up</button>
+  </div>`;
+  wake(ov);
+  talk = { ov, steps: [] };
+  $('[data-hang]', ov).onclick = talkEnd;
+  const mine = talk;
+  try {
+    const LK = await loadLiveKit();
+    const history = thread.slice(-12).map(m => ({ role: m.role, text: m.text || '' }));
+    const j = await api('/talk', { method: 'POST', body: { history, state, where } });
+    if (talk !== mine) { api(`/talk/${j.id}/end`, { method: 'POST' }).catch(() => {}); return; }
+    mine.id = j.id;
+    const es = mine.es = new EventSource(API + '/events/' + j.id);
+    const seen = new Set(), once = d => (seen.has(d.at + d.type) ? false : (seen.add(d.at + d.type), true)); // a reconnect replays history
+    es.addEventListener('heard', e => { const d = JSON.parse(e.data); if (!once(d)) return; mine.steps = []; thread.push({ role: 'me', text: d.text, voice: true }); save(); draw(); scrollEnd(); talkLine('You', d.text); });
+    es.addEventListener('step', e => { const d = JSON.parse(e.data); if (once(d)) mine.steps.push(d); });
+    es.addEventListener('reply', e => {
+      const r = JSON.parse(e.data);
+      if (!once(r)) return;
+      state = r.state || state;
+      thread.push({ role: 'lotse', id: j.id + 'r' + thread.length, text: r.text, cards: r.cards, quick: r.quick, steps: mine.steps });
+      for (const c of r.cards || []) if (c.type === 'watch') { watchSnap[c.id] = { ...c }; follow(c.id); }
+      save(); draw(); scrollEnd();
+    });
+    es.addEventListener('voice', e => { const d = JSON.parse(e.data); if (once(d) && d.speaker === 'Lotse') talkLine('Lotse', d.text); });
+    es.addEventListener('phonecall', e => {
+      const d = JSON.parse(e.data);
+      if (d.status === 'connected') talkNote('Lotse is listening. Just talk. Nothing is recorded.');
+      if (d.status === 'failed') talkNote('Live voice didn’t start: ' + (d.error || 'unknown error') + ' Type your question instead.');
+      if (d.status === 'ended' && talk === mine) talkEnd();
+    });
+    const room = mine.room = new LK.Room({ adaptiveStream: true });
+    room.on(LK.RoomEvent.TrackSubscribed, track => {
+      if (track.kind !== 'audio') return;
+      const el = track.attach(); el.dataset.lotseAudio = '1'; el.hidden = true; document.body.appendChild(el);
+    });
+    await room.connect(j.url, j.token);
+    await room.startAudio?.();
+    await room.localParticipant.setMicrophoneEnabled(true);
+    if (talk === mine) talkNote('Connected. Lotse is about to speak.');
+  } catch (e) {
+    if (talk === mine) talkNote('Live voice didn’t start: ' + e.message + ' Type your question instead.');
+  }
+}
+function talkEnd() {
+  const t = talk;
+  if (!t) return;
+  talk = null;
+  try { t.room?.disconnect(); } catch {}
+  t.es?.close();
+  dropAudio();
+  if (t.id) api(`/talk/${t.id}/end`, { method: 'POST' }).catch(() => {});
+  sleep(t.ov); t.ov.hidden = true; t.ov.innerHTML = '';
+}
+
 function ring(id, d) {
+  talkEnd(); // a rescue call takes over the line
   talking = false;
   const ov = $('#call');
   const label = watchSnap[id]?.label || $('[data-watch] h3')?.textContent?.replace('Watching ', '') || 'your train';
@@ -302,9 +384,8 @@ function liveEnd() { const r = call?.room; if (r) { call.room = null; try { r.di
 async function liveFallback(id, why) {
   if (!call || call.id !== id) return;
   liveEnd(); call.live = false;
-  liveNote('Live voice didn’t start, so I’ll read it out.');
-  if (why) console.warn('live voice:', why);
-  for (const line of call.d.lines) { if (!call?.answered) return; addLine('Lotse', line); await sayAloud(line); }
+  liveNote('Live voice didn’t start' + (why ? ': ' + why : '.') + ' Here’s what Lotse wanted to say.');
+  for (const line of call.d.lines) addLine('Lotse', line);
   const opts = $('#call [data-opts]'); if (opts) opts.hidden = false;
   const v = $('#call [data-voice]'); if (v) v.hidden = false;
 }
@@ -359,8 +440,7 @@ function addLine(who, text) {
 }
 function callLine(id, d) {
   if (!call || call.id !== id || !call.answered) return;
-  addLine(d.speaker, d.text);
-  if (d.speaker === 'Lotse' && !call.live) sayAloud(d.text); // live: Percept-1's own voice is already playing
+  addLine(d.speaker, d.text); // Percept-1 is already saying it, in the app or on the phone
 }
 async function callDone(id, d) {
   if (!call || call.id !== id) return;
@@ -432,22 +512,13 @@ async function send(text, { voice = false } = {}) {
     state = reply.state || state;
     thread.push({ role: 'lotse', id, text: reply.text, cards: reply.cards, quick: reply.quick, steps });
     for (const c of reply.cards || []) if (c.type === 'watch') { watchSnap[c.id] = { ...c }; follow(c.id); }
-    if (spokenInput && reply.text) sayAloud(reply.text).then(() => { if (talking && !busy && !call && document.visibilityState === 'visible') listen(); });
+    if (spokenInput && reply.text && deviceVoice()) sayAloud(reply.text).then(() => { if (talking && !busy && !call && document.visibilityState === 'visible') listen(); });
   } catch (e) {
     thread.push({ role: 'lotse', id: 'e' + Date.now(), text: e.message, steps });
     talking = false;
   }
   sleep(work); busy = false;
   draw(); save(); scrollEnd();
-}
-
-function speak(text) {
-  if (!('speechSynthesis' in window)) return;
-  const u = new SpeechSynthesisUtterance(text.replace(/€(\d+)/g, '$1 euros'));
-  u.lang = lang; u.rate = 0.96; u.pitch = 1.05;
-  const v = softVoice();
-  if (v) u.voice = v;
-  speechSynthesis.speak(u);
 }
 
 // ---------- Voice: every modern browser ----------
@@ -605,7 +676,7 @@ function menu() {
       <h3>See a rescue</h3>
       <p class="fine">I find a real train that’s late or cancelled right now, watch it, and call you here as if you were on it.</p>
       <button class="btn" data-demo>Show a live rescue</button>
-      ${state.watch?.id ? `<a class="btn ghost" href="/log.html?id=${encodeURIComponent(state.watch.id)}" target="_blank" rel="noopener">Action log</a>` : ''}
+      ${state.watch?.id ? `<a class="btn ghost" href="/log.html?id=${encodeURIComponent(state.watch.id)}">Action log</a>` : ''}
     </section>
     <div class="row"><button class="btn ghost" data-new>New conversation</button><button class="btn ghost" data-wipe>Delete everything</button></div>
     <button class="btn wide" data-close>Done</button>
@@ -629,7 +700,7 @@ const sync = () => {
 input.addEventListener('input', sync);
 input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); } });
 form.onsubmit = e => { e.preventDefault(); const t = input.value; input.value = ''; sync(); send(t); };
-mic.onclick = () => listen();
+mic.onclick = () => talkOrListen();
 const attach = $('#attachBtn'), fileIn = $('#fileIn');
 attach.onclick = () => fileIn.click();
 fileIn.onchange = async () => {
@@ -657,7 +728,7 @@ function shrink(file) {
   });
 }
 $('#menuBtn').onclick = menu;
-$('#heroOrb canvas').addEventListener('click', () => setTimeout(() => listen(), 250)); // tap the circle to talk (after its ripple)
+$('#heroOrb canvas').addEventListener('click', () => setTimeout(() => talkOrListen(), 250)); // tap the circle to talk (after its ripple)
 
 $('#starters').innerHTML = STARTERS.map(q => `<button class="chip" data-say="${esc(q)}">${esc(q)}</button>`).join('');
 if (lastChat.thread.length) {
@@ -665,6 +736,7 @@ if (lastChat.thread.length) {
   back.className = 'link resume'; back.textContent = 'Continue last chat';
   back.onclick = () => { thread = lastChat.thread; state = { ...lastChat.state, ...state }; save(); draw(); scrollEnd(); resumeWatch(); };
   $('#starters').after(back);
+  if (new URLSearchParams(location.search).has('resume')) { back.click(); history.replaceState(null, '', '/'); } // back from the action log
 }
 wake(hero);
 wire(hero);
@@ -681,5 +753,5 @@ function resumeWatch() {
 
 // Render's free server sleeps when idle: say so instead of looking frozen.
 const waking = setTimeout(() => toast('Waking up Lotse', 'The server was asleep. The first answer takes about 30 seconds, then it’s quick.'), 2500);
-api('/config').finally(() => clearTimeout(waking)).then(c => { config = { ...config, ...c }; draw(); attach.hidden = !config.grok; if (new URLSearchParams(location.search).get('talk') === '1') listen(); }).catch(() => {});
+api('/config').finally(() => clearTimeout(waking)).then(c => { config = { ...config, ...c }; draw(); attach.hidden = !config.grok; if (new URLSearchParams(location.search).get('talk') === '1') talkOrListen(); }).catch(() => {});
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('/sw.js').catch(() => {});
