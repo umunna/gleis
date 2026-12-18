@@ -147,16 +147,19 @@ function makeTools(ctx) {
     },
 
     async watch_train({ train, from, to, time, price_eur, demo }) {
+      if (ctx.watched) return ctx.watched; // one watch (and one call) per turn
       step(demo ? 'Looking for a real late train to show you' : `Finding ${train || 'your train'}`, demo ? 'On live data, across big German and Dutch stations' : `${from || '?'} to ${to || '?'}${time ? `, ${time}` : ''}`);
       const args = { train, from, to, time, contact: ctx.state.contact, priceEur: price_eur ?? ctx.state.fare, name: ctx.state.name };
       const r = demo ? await watch.startDemo(args) : await watch.start(args);
       if (r.error) { step('Couldn’t start watching', r.error); return { error: r.error }; }
       const w = r.watch;
+      const now = w.last || (w.replay ? watch.replayState() : null); // a replay's disruption arrives a moment later
       ctx.state.watch = { id: r.id, label: w.label, from: w.from, to: w.to };
       if (price_eur) ctx.state.fare = price_eur;
       card({ type: 'watch', id: r.id, label: w.label, from: w.from, to: w.to, phase: w.phase, last: w.last, replay: w.replay ? w.capturedAt : null, demo: w.demo || null });
-      step(`Watching ${w.label}`, w.last ? (w.last.cancelled ? 'It’s cancelled.' : w.last.arrDelay >= 1 ? `${w.last.arrDelay} min late right now.` : 'On time right now.') : '', w.replay ? 'Replay of real data' : w.last?.live ? 'live' : 'timetable', !w.replay && !!w.last?.live);
-      return { watching: true, train: w.label, from: w.from, to: w.to, late_min: w.last?.arrDelay ?? null, cancelled: !!w.last?.cancelled, live: !!w.last?.live, calling_now: w.phase === 'calling' || w.phase === 'rescuing' || !!w.replay, replay: !!w.replay };
+      step(`Watching ${w.label}`, now ? (now.cancelled ? 'It’s cancelled.' : now.arrDelay >= 1 ? `${now.arrDelay} min late right now.` : 'On time right now.') : '', w.replay ? 'Replay of real data' : w.last?.live ? 'live' : 'timetable', !w.replay && !!w.last?.live);
+      ctx.watched = { watching: true, train: w.label, from: w.from, to: w.to, late_min: now?.arrDelay ?? null, cancelled: !!now?.cancelled, live: !!w.last?.live, calling_now: w.phase === 'calling' || w.phase === 'rescuing' || !!w.replay, replay: !!w.replay, ...(w.replay ? { note: `Replay of real data captured ${w.capturedAt}: say so. Lotse is calling the traveller in the app now.` } : {}) };
+      return ctx.watched;
     },
 
     async offer_call({ message }) {

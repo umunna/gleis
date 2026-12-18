@@ -132,6 +132,7 @@ function srcLabel(w, s) { return w.replay ? `Replay of real data, captured ${new
 
 async function start({ train, from, to, time, contact, priceEur, name, demo }) {
   if (!from || !to) return { error: 'I need the station you leave from and where you’re going.' };
+  if (isReplayTrain(train, from, to)) return startReplay({ contact, priceEur }); // the demo ticket: its real data, replayed and labelled
   const found = await findTrain({ train, from, to, time }).catch(e => ({ error: 'Live train data unavailable: ' + e.message }));
   if (found.error) return found;
   const w = {
@@ -199,6 +200,18 @@ async function findLateTrains() {
     return { c, faster: c.cancelled || alts.some(r => r.name !== c.name && new Date(r.departureIso) < late && r.transfers <= 2) };
   }));
   return [...scored.filter(x => x.faster), ...scored.filter(x => !x.faster)].map(x => x.c);
+}
+
+// The saved train's real state, for saying what happened before the replay plays it.
+function replayState() { try { return JSON.parse(fs.readFileSync(REPLAY_FILE, 'utf8')).state; } catch { return null; } }
+
+// The demo ticket is the saved train (fixtures/replay.json): same train number, same two cities.
+function isReplayTrain(train, from, to) {
+  if (!train || !fs.existsSync(REPLAY_FILE)) return false;
+  const s = JSON.parse(fs.readFileSync(REPLAY_FILE, 'utf8')).state;
+  const norm = x => String(x || '').toLowerCase().replace(/\s+/g, '');
+  const city = x => String(x || '').toLowerCase().split(/[\s(,]/)[0].replace('cologne', 'köln');
+  return norm(train) === norm(s.name) && city(from) === city(s.from) && city(to) === city(s.to);
 }
 
 // The labelled fallback: real data captured earlier, replayed through the same rescue.
@@ -497,4 +510,4 @@ async function liveJoin(id) {
   return phone.joinToken(w.liveRoom, 'traveller');
 }
 
-module.exports = { liveJoin, start, startDemo, startReplay, answer, stop, getWatch, checkNow, findLateTrain, findTrain, journeyState, THRESHOLD };
+module.exports = { replayState, liveJoin, start, startDemo, startReplay, answer, stop, getWatch, checkNow, findLateTrain, findTrain, journeyState, THRESHOLD };
