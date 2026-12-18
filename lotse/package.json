@@ -6,13 +6,12 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "credits": "node check-credits.js",
-    "demo": "node run-demo.js --offline",
-    "demo:call": "node run-demo.js --offline --confirm-call",
-    "demo:grok": "node run-demo.js --confirm-call",
     "test": "node test-rules.js"
   },
   "engines": {
     "node": ">=20"
+  },
+  "dependencies": {
+    "livekit-server-sdk": "^2.21.0"
   }
 }

@@ -16,7 +16,7 @@ const lookups = require('./lookups');
 const trains = require('./trains');
 const events = require('./events');
 const calls = require('./calls');
-const mazed = require('./mazed');
+const phone = require('./phone');
 
 const TX = 'https://api.transitous.org/api/v1';
 const UA = { 'User-Agent': 'Lotse/0.3 (hackathon demo)' };
@@ -123,7 +123,7 @@ async function journeyState(w) {
 
 // ---------- Watch life cycle ----------
 function pub(w) {
-  const { timer, legs, ...rest } = w;
+  const { timer, answerTimer, call, replayData, legs, ...rest } = w;
   return { ...rest, legs: legs.map(l => ({ name: l.name, tripId: l.tripId })) };
 }
 function emit(w, type, data) { return events.emit(w.id, type, { replay: w.replay ? w.capturedAt : null, ...data }); }
@@ -226,7 +226,7 @@ async function check(w, given) {
 async function rescue(w, s) {
   w.phase = 'rescuing';
   const what = s.cancelled ? `${s.name} is cancelled` : s.missed ? `You’ll miss your change at ${s.missed.at}` : `${s.name} is now expected ${lateText(s.arrDelay)} late at ${s.to}`;
-  step(w, what, `${s.alert ? s.alert + ' · ' : ''}Expected at ${hm(s.arr, s.tz)} instead of ${hm(s.schedArr, s.tz)}. Train ${s.parts.map(p => p.tripId).join(', ')}.`, srcLabel(w, s), !w.replay && s.live);
+  step(w, what, `${s.alert ? s.alert + ' · ' : ''}${s.cancelled ? `Was due at ${s.to} at ${hm(s.schedArr, s.tz)}` : `Expected at ${hm(s.arr, s.tz)} instead of ${hm(s.schedArr, s.tz)}`}. Train ${s.parts.map(p => p.tripId).join(', ')}.`, srcLabel(w, s), !w.replay && s.live);
 
   // where to search from: the station if still there, otherwise the next stop on the train
   let alts = [];
@@ -255,7 +255,7 @@ async function rescue(w, s) {
   const keepDelay = s.cancelled ? null : s.arrDelay;
   const switchDelay = best ? mins(best.arrivalIso, w.plannedArr) : null;
   const valid = ticketRule(s, keepDelay);
-  const comp = d => (d == null ? null : d < 60 ? { owedEur: 0, rule: 'Under 60 minutes late at the destination: no rail compensation.' } : rules.railCompensation({ delayMin: d, priceEur: w.priceEur }));
+  const comp = d => (d == null ? null : rules.railCompensation({ delayMin: d, ...railFacts(w, s) }));
   w.rescue = { at: new Date().toISOString(), cancelled: s.cancelled, missed: s.missed, state: s, best, options: better.slice(0, 4), saved, keepDelay, switchDelay, valid, keep: comp(keepDelay), switch: comp(switchDelay) };
   const k = w.rescue.keep, sw = w.rescue.switch;
   step(w, 'Worked out what you’re owed', [k && `Stay on: ${k.needsPrice ? 'need the fare' : euro(k.owedEur)} (${k.rule})`, sw && `Switch: ${sw.needsPrice ? 'need the fare' : euro(sw.owedEur)}, counted at your destination`].filter(Boolean).join(' · '), 'Rail rights 2021/782, worked out in code');
@@ -265,16 +265,59 @@ async function rescue(w, s) {
   w.phase = 'calling';
   const lines = script(w, s);
   w.rescue.lines = lines;
-  const viaPhone = mazed.mode() !== 'simulated' && present('TRAVELLER_PHONE');
-  step(w, viaPhone ? 'Calling you' : 'Calling you in the app', viaPhone ? 'On your phone, through the call service.' : 'Answer on this screen. Connect the call service to ring your phone.');
-  emit(w, 'incoming', { lines, question: lines[lines.length - 1], options: best ? ['Yes, switch', 'No, keep my train'] : ['OK'], phone: viaPhone });
-  if (viaPhone) {
-    const r = await mazed.callTraveller({ script: lines.join(' '), sessionId: w.id });
-    step(w, r.status === 'placed' ? 'Your phone is ringing' : 'Couldn’t ring your phone', r.error || 'Answer it, or answer here.', 'Call service', r.status === 'placed');
-  }
+  const viaPhone = phone.mode() === 'mazed' && present('TRAVELLER_PHONE');
+  const live = !viaPhone && phone.mode() !== 'simulated'; // Percept-1 talks in the app
+  const phoneGap = phone.missing().concat(present('TRAVELLER_PHONE') ? [] : ['TRAVELLER_PHONE']).join(', ');
+  step(w, viaPhone ? 'Calling your phone' : 'Calling you in the app',
+    viaPhone ? 'Mazed Percept-1 speaks, through LiveKit. You can also answer here.'
+      : live ? `Answer and Mazed Percept-1 talks with you live, through LiveKit. Your phone rings once these are set: ${phoneGap}.`
+        : `Answer on this screen. Your phone rings once these are set: ${phoneGap}.`);
+  w.liveRoom = live ? `lotse-${w.id}-${Date.now().toString(36)}` : null;
+  emit(w, 'incoming', { lines, question: lines[lines.length - 1], options: best ? ['Yes, switch', 'No, keep my train'] : ['OK'], phone: viaPhone, live });
+  if (viaPhone || live) ringTraveller(w, s, lines, live);
   clearTimeout(w.answerTimer);
   w.answerTimer = setTimeout(() => { if (w.phase === 'calling') { w.phase = 'no_answer'; step(w, 'No answer, so I changed nothing', 'I’m still watching your train.'); emit(w, 'done', { phase: w.phase }); } }, 10 * 60e3);
   w.answerTimer.unref?.();
+}
+
+// The real call: LiveKit rings TRAVELLER_PHONE and Percept-1 talks it through. The decision it
+// reports is the same "yes"/"no" as a tap in the app.
+function ringTraveller(w, s, lines, live) {
+  const SRC = 'Mazed Percept-1 via LiveKit';
+  w.call = phone.call({
+    id: w.id, kind: 'traveller', to: process.env.TRAVELLER_PHONE, who: w.traveller || 'Traveller',
+    ...(live ? { via: 'app', room: w.liveRoom, peer: 'traveller' } : {}),
+    instructions: travellerInstructions(w, lines, live),
+    keyterms: [s.name, w.rescue.best?.name, s.to, s.from, w.contact?.name, 'Lotse'].filter(Boolean),
+    onEvent: e => {
+      if (e.event === 'dialing') step(w, 'Your phone is ringing', 'Pick up: Lotse will explain and ask.', SRC, true);
+      else if (e.event === 'answered') { step(w, live ? 'You answered in the app' : 'You picked up', 'Percept-1 is talking with you. Nothing is recorded.', SRC, true); emit(w, 'phonecall', { status: 'answered', live }); }
+      else if (e.event === 'said') emit(w, 'voice', { speaker: e.speaker, text: e.text, phone: true });
+      else if (e.event === 'decision') answer(w.id, e.choice === 'switch' ? 'yes' : 'no', { quiet: true, via: 'phone' });
+      else if (e.event === 'failed') { step(w, live ? 'Live voice didn’t start' : 'Couldn’t ring your phone', `${e.error} You can still answer in the app.`, SRC); emit(w, 'phonecall', { status: 'failed', error: e.error, live }); }
+      else if (e.event === 'ended') { w.liveRoom = null; emit(w, 'phonecall', { status: 'ended', live }); if (w.phase === 'calling') step(w, 'Call ended without a decision', 'Nothing changed. You can still answer in the app.'); }
+    },
+  });
+}
+
+function facts(w) {
+  const r = w.rescue, s = r.state;
+  return { train: s.name, from: s.from, to: s.to, planned_arrival: hm(s.schedArr, s.tz), late_min: r.keepDelay, cancelled: r.cancelled, expected_arrival: s.cancelled ? null : hm(s.arr, s.tz), data: w.replay ? 'a replay of real data captured earlier' : s.live ? `live operator data, checked ${hm(s.checkedAt, 'Europe/Vienna')}` : 'timetable only', faster_train: r.best && { name: r.best.name, from: r.best.from, departs: r.best.departure, arrives: r.best.arrival, changes: r.best.transfers, minutes_sooner: r.saved }, owed_if_stay: r.keep && (r.keep.needsPrice ? 'need the fare to say' : r.keep.owedEur ? euro(r.keep.owedEur) : 'nothing (under 60 minutes late)'), owed_if_switch: r.switch && (r.switch.needsPrice ? 'need the fare to say' : r.switch.owedEur ? euro(r.switch.owedEur) : 'nothing (under 60 minutes late at the destination)'), ticket: r.valid, contact_to_tell: w.contact?.name || null };
+}
+
+function travellerInstructions(w, lines, live) {
+  const b = w.rescue.best;
+  return [
+    `You are Lotse, an AI travel assistant, on a ${live ? 'voice call in the Lotse app' : 'phone call'} with the traveller you work for. Keep every reply short and natural: this is a voice call. English only.`,
+    `Open with this, in a calm friendly voice, then stop and listen: "${lines.join(' ')}"`,
+    'Facts you may use. Never invent trains, times or money. Never say anything was booked, bought, paid or submitted:',
+    JSON.stringify(facts(w)),
+    b ? `- If they agree to switch (yes, sure, do it, go ahead): call switch_train, then say in one sentence that their plan now uses the ${b.departure} ${b.name}${w.contact?.name ? ` and that you're telling ${w.contact.name}` : ''}.`
+      : '- There is no faster train. When they acknowledge, call keep_train.',
+    '- If they want to stay on their train: call keep_train.',
+    '- If they ask a question, answer in one or two sentences from the facts, then ask again what they want to do.',
+    '- If you cannot answer from the facts, say you will show it in the Lotse app.',
+  ].join('\n');
 }
 
 function ticketRule(s, delay) {
@@ -300,12 +343,14 @@ function script(w, s) {
 }
 
 // What the traveller said, on the phone or in the app.
-async function answer(id, text) {
+async function answer(id, text, opt = {}) {
   const w = watches.get(id);
   if (!w) return { error: 'Not watching that trip any more.' };
   const t = String(text || '').trim().slice(0, 500);
   if (!t) return { error: 'Say yes or no.' };
-  emit(w, 'voice', { speaker: 'You', text: t });
+  if (!opt.quiet) emit(w, 'voice', { speaker: 'You', text: t });
+  if (!opt.via && w.call && w.phase === 'calling') { const c = w.call; setTimeout(() => c.hangUp?.(), 4000).unref?.(); } // tapped instead of saying it
+  if (opt.via === 'phone' && w.phase === 'calling') step(w, t === 'yes' ? 'You said yes on the phone' : 'You chose to stay on, on the phone', 'Percept-1 heard it and told me.', 'Mazed Percept-1', true);
   if (w.phase !== 'calling') return { ok: true, phase: w.phase };
   const yes = /^(yes|yeah|yep|ja|ok(ay)?|sure|please|do it|go ahead|switch|yes,? switch|sounds good|perfect)\b/i.test(t) || /\b(switch( it)?|do it|go ahead|book it|change it)\b/i.test(t);
   const no = /^(no|nope|nein|don'?t|keep|stay)\b/i.test(t) || /\b(keep my train|stay on|don'?t switch|no thanks)\b/i.test(t);
@@ -319,14 +364,14 @@ async function answer(id, text) {
 
 async function questionReply(w, t) {
   const r = w.rescue, s = r.state;
-  const facts = { train: s.name, late_min: r.keepDelay, cancelled: r.cancelled, expected: hm(s.arr, s.tz), best: r.best && { name: r.best.name, departs: r.best.departure, arrives: r.best.arrival, changes: r.best.transfers, minutes_sooner: r.saved }, owed_if_stay: r.keep, owed_if_switch: r.switch, fare_known: !!w.priceEur, ticket: r.valid, contact: w.contact?.name || null };
+  const F = facts(w);
   if (present('XAI_API_KEY')) {
     try {
       const base = (process.env.XAI_BASE_URL || 'https://api.x.ai/v1').replace(/\/$/, '');
       const res = await fetch(base + '/chat/completions', {
         method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + process.env.XAI_API_KEY },
         body: JSON.stringify({ model: process.env.MODEL || 'grok-4.7', messages: [
-          { role: 'system', content: 'You are Lotse, an AI travel assistant, on a short voice call with the traveller about a disrupted train. Answer their question in one or two short spoken sentences using ONLY these facts. Never promise money or claim anything was booked or sent. End by asking whether to switch, if a better train exists. Facts: ' + JSON.stringify(facts) },
+          { role: 'system', content: 'You are Lotse, an AI travel assistant, on a short voice call with the traveller about a disrupted train. Answer their question in one or two short spoken sentences using ONLY these facts. Never promise money or claim anything was booked or sent. End by asking whether to switch, if a better train exists. Facts: ' + JSON.stringify(F) },
           { role: 'user', content: t }] }),
         signal: AbortSignal.timeout(20000),
       });
@@ -379,16 +424,26 @@ async function finishKeep(w) {
 
 async function notify(w, message) {
   if (!w.contact?.name) { w.message = { status: 'none', note: 'No contact saved.' }; step(w, 'Nobody to tell', 'Add a contact in the app to have them told.'); return; }
-  const res = await calls.place({ sessionId: w.id, contact: w.contact.name, message });
+  const res = await calls.place({
+    sessionId: w.id, contact: w.contact.name, message,
+    onDelivered: () => { if (w.message) { w.message.status = 'delivered'; emit(w, 'message', w.message); step(w, `${w.contact.name} got the message`, 'They heard it on the phone; Percept-1 confirmed.', 'Mazed Percept-1', true); } },
+    onFailed: err => { if (w.message && w.message.status === 'calling') { w.message.status = 'failed'; w.message.error = err; emit(w, 'message', w.message); step(w, `Couldn’t reach ${w.contact.name}`, err); } },
+  });
   const status = res.status === 'simulated' ? 'simulated' : res.status === 'placed' ? 'calling' : 'failed';
   w.message = { to: w.contact.name, text: message, status, at: new Date().toISOString(), error: res.error || null };
   step(w, status === 'simulated' ? `Message to ${w.contact.name}: simulated, not sent` : status === 'calling' ? `Calling ${w.contact.name}` : `Couldn’t reach ${w.contact.name}`, status === 'simulated' ? 'No call service connected, so nobody was called. Shown so you can see what would be said.' : status === 'calling' ? 'Marked delivered only when the call service confirms.' : res.error, status === 'calling' ? 'Call service' : '');
   emit(w, 'message', w.message);
 }
 
+// What the rail rules may see about this trip: the fare, who runs it, which train types.
+function railFacts(w, s) {
+  const parts = s?.parts || [];
+  return { priceEur: w.priceEur, operator: parts.map(p => rules.railOperator(p.operator)).find(Boolean) || '', trainTypes: rules.trainTypes(parts.length ? parts.map(p => p.name) : [s?.name]) };
+}
+
 function draftClaim(w, delay, basis) {
   const o = w.original;
-  const comp = delay == null ? null : delay < 60 ? { owedEur: 0 } : rules.railCompensation({ delayMin: delay, priceEur: w.priceEur });
+  const comp = delay == null ? null : rules.railCompensation({ delayMin: delay, ...railFacts(w, w.last || w.rescue?.state) });
   const late = delay != null ? `${delay} minutes late` : 'cancelled';
   const ask = comp?.needsPrice ? '25% of the fare for 60–119 minutes late, 50% from 120 minutes' : comp?.owedEur ? `${euro(comp.owedEur)} (${delay >= 120 ? '50%' : '25%'} of my ${euro(w.priceEur)} fare)` : null;
   const text = `To the railway,\n\nI travelled on ${o.name} from ${o.from} to ${o.to}, planned to arrive at ${hm(o.schedArr, o.tz)} on ${new Date(o.schedArr).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}. I reached my destination ${late}${w.itinerary ? `, on the ${w.itinerary.after.name} after my train was disrupted` : ''}.\n\n${ask ? `Under Regulation (EU) 2021/782, Art. 19, I ask for compensation of ${ask}.` : 'I ask you to confirm the delay at my destination for my records.'}\n\nMy ticket is attached. Please reply within 30 days.\n\nKind regards${w.traveller ? ',\n' + w.traveller : ''}`;
@@ -427,13 +482,11 @@ const getWatch = id => { const w = watches.get(id); return w ? pub(w) : null; };
 async function checkNow(id) { const w = watches.get(id); if (!w) return { error: 'Not watching.' }; if (w.replay) return { ok: true, watch: pub(w) }; await check(w); return { ok: true, watch: pub(w) }; }
 
 // A call-service update for a watch: the traveller's words decide, the contact's call confirms delivery.
-function hook(id, b) {
+// The browser's ticket into the live call room (only while Lotse is calling).
+async function liveJoin(id) {
   const w = watches.get(id);
-  if (!w) return false;
-  const said = b.transcript || b.text || b.answer;
-  if (w.phase === 'calling' && said && !/agent|assistant|lotse/i.test(b.speaker || 'user')) { answer(id, said); return true; }
-  if (w.message?.status === 'calling' && /ended|completed|answered|delivered/i.test(b.status || b.event || '')) { w.message.status = 'delivered'; emit(w, 'message', w.message); step(w, `${w.message.to} got the message`, 'Confirmed by the call service.', 'Call service', true); }
-  return false; // still shown as a call update
+  if (!w?.liveRoom || w.phase !== 'calling') return null;
+  return phone.joinToken(w.liveRoom, 'traveller');
 }
 
-module.exports = { localTime, start, startDemo, startReplay, answer, stop, getWatch, checkNow, hook, findLateTrain, findTrain, journeyState, trainState, THRESHOLD };
+module.exports = { liveJoin, start, startDemo, startReplay, answer, stop, getWatch, checkNow, findLateTrain, findTrain, journeyState, THRESHOLD };

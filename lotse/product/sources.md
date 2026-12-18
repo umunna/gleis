@@ -21,7 +21,7 @@ A one-day agent hackathon, Friday 18 December 2026, at the WU Library & Learning
 - The user wants a formal product definition (a "bible") made from these sources.
 - Design is worked out on the board and approved by the user before UI code. Board: https://claude.ai/artifact/9X6JwrSSLkDVm22TLdW7ot. Status: `design/direction.md`.
 
-## Source 1: AIM prototype, v7 (`mainprototyp-old-v7/`)
+## Source 1: AIM prototype, v7 (`mainprototyp-old-v7/`, removed 2026-12-18; in git history)
 
 Footer: "© AIM Team, Hpi Design School, 2025". Files dated March 2026. Plain HTML, CSS and JS, no back end.
 
@@ -49,7 +49,7 @@ Node server, one commit. Tested 2026-12-16 in a scratch copy with stand-ins for 
 - Problems found: when live data fails, real trips get recorded sample trains while the page still says "LIVE". The refund uses the original train's delay even when the traveller is rerouted and arrives sooner.
 - README frames it as a hackathon entry with sponsors (Grok, Langfuse, Apify, Daytona, Olostep and others) and a Friday build day.
 
-## Source 3: photos of an ÖBB INFRA station kiosk (`mainprototyp-old-v7/pics/`)
+## Source 3: photos of an ÖBB INFRA station kiosk (`mainprototyp-old-v7/pics/`, removed 2026-12-18; in git history)
 
 Three phone photos of a free-standing portrait touchscreen. Two show its clock: 22:20 and 22:21, Tuesday 01.12.2026. A bakery-café sign is behind it. The area map on screen names Mürzzuschlag, so the station is probably Mürzzuschlag (inference).
 

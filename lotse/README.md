@@ -9,11 +9,9 @@ Work in this folder. The repo root still holds the older Delay Rescue prototype.
 ```bash
 cd lotse
 cp .env.example .env
-npm run credits
-npm run demo
-npm run demo:call
+npm install
+npm start          # app and server at http://localhost:3000
+npm test           # money rules and the confirmation gate
 ```
 
-On-site credit setup: see `SETUP.md`. Until Grok, Grok Bot and Mazed keys are pasted into `.env`, the offline demo still runs the cancelled-flight chain.
-
-There is no phone UI until a design direction is approved. See `design/direction.md`.
+Keys, live voice (Mazed Percept-1), real phone calls and deploying: see `SETUP.md`. Without keys everything still runs: an offline brain, simulated calls, all clearly labelled.

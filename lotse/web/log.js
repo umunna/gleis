@@ -49,6 +49,7 @@ else {
   es.addEventListener('voice', e => { const d = JSON.parse(e.data); row(d.at, `<span class="said${d.speaker === 'You' ? ' you' : ''}"><strong>${d.speaker === 'You' ? 'Traveller' : 'Lotse'}:</strong> <q>${esc(d.text)}</q></span>`); });
   es.addEventListener('call', e => { const d = JSON.parse(e.data); if (d.status === 'speaking') row(d.at, `<span class="said"><strong>To ${esc(d.who || 'contact')}:</strong> <q>${esc(d.text)}</q>${d.simulated ? chip('Simulated') : ''}</span>`); else if (d.status === 'ended' || d.status === 'failed') { row(d.at, `<strong>Call to ${esc(d.who)} ${d.status}</strong><span class="fine">${esc(d.note || d.error || '')}</span>`); refresh(); } });
   es.addEventListener('itinerary', e => { const d = JSON.parse(e.data); row(d.at, `<strong>Itinerary changed</strong><span class="fine">${esc(d.before.name)} ${esc(d.before.dep)} → ${esc(d.before.arr)} &nbsp;⟶&nbsp; ${esc(d.after.name)} ${esc(d.after.dep)} → ${esc(d.after.arr)}</span>`); refresh(); });
+  es.addEventListener('phonecall', e => { const d = JSON.parse(e.data); row(d.at, `<strong>Phone call ${esc(d.status)}</strong>${d.error ? `<span class="fine">${esc(d.error)}</span>` : ''}${chip('Mazed Percept-1', d.status !== 'failed')}`); refresh(); });
   es.addEventListener('claim', refresh);
   es.addEventListener('message', refresh);
   es.addEventListener('done', refresh);

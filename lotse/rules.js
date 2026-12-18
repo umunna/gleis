@@ -55,20 +55,61 @@ function hotelDuty({ mode, nightNeeded }) {
   return { hotelNeeded: true, capEur: 80, rule: 'Ask the operator first, keep receipts.' };
 }
 
-function railCompensation({ delayMin, priceEur }) {
-  let pct = 0;
-  let rule = 'Under 60 minutes late at the destination: no rail compensation.';
-  if (delayMin >= 120) { pct = 50; rule = '120+ minutes late: 50% of the fare'; }
-  else if (delayMin >= 60) { pct = 25; rule = '60-119 minutes late: 25% of the fare'; }
-  if (!(Number(priceEur) > 0)) {
-    return { owedEur: 0, percent: 0, rule: 'Fare unknown: ask the traveller for the ticket price before estimating.', needsPrice: true };
+// Rail: Regulation (EU) 2021/782, with Deutsche Bahn and ÖBB specifics. Merged from the
+// teammate's rules engine (Project X, researched 2026-12-18). Code decides; no model computes money.
+const RAIL = {
+  eu: 'https://eur-lex.europa.eu/EN/legal-content/summary/eu-rail-passengers-rights.html',
+  db: 'https://int.bahn.de/en/booking-information/passenger-rights/legal-regulations',
+  oebb: 'https://www.oebb.at/de/reiseplanung-services/nach-ihrer-reise/fahrgastrechte/zugverspaetungen',
+  oebbRegional: ['S', 'R', 'REX', 'CJX'], // not compensated on their own
+  oebbLongDistance: 'RJ, RJX, IC, EC, ICE, D, NJ or EN',
+  dbNotRail: ['U-BAHN', 'U', 'TRAM', 'STR', 'BUS', 'TAXI'],
+  forceMajeure: ['weather', 'natural_disaster', 'trespass'], // a staff strike is not
+  // DB season tickets: a flat amount per 60+ minute delay, paid once the total reaches €4
+  season: { deutschlandticket: [1.5, 2.25], season_local: [1.5, 2.25], season_long: [5, 7.5], bahncard100: [10, 15] },
+};
+
+// Operator ('db' | 'oebb' | other) from an operator or agency name.
+function railOperator(name) {
+  const n = String(name || '');
+  if (/ÖBB|OEBB|Österreichische Bundesbahnen/i.test(n)) return 'oebb';
+  if (/\bDB\b|Deutsche Bahn|DB Fernverkehr|DB Regio/i.test(n)) return 'db';
+  return '';
+}
+// Train types from names like "ICE 2311", "RJX 62", "S 3".
+const trainTypes = names => names.map(n => String(n || '').trim().split(/[\s\d]/)[0].toUpperCase()).filter(Boolean);
+
+function railCompensation({ delayMin, priceEur, operator = '', trainTypes: types = [], ticketKind = 'single', travelClass = 2, refunded = false, cause = null, informedBeforePurchase = false, missedConnection = false, throughTicket = true }) {
+  const op = String(operator || '').toLowerCase();
+  const kinds = types.map(t => String(t).toUpperCase());
+  const kind = String(ticketKind || 'single').toLowerCase();
+  const source = op === 'oebb' ? RAIL.oebb : op === 'db' ? RAIL.db : RAIL.eu;
+  const no = (ruleId, rule, extra = {}) => ({ owedEur: 0, percent: 0, rule, ruleId, source: extra.source || source, eligible: false, state: extra.state || 'ineligible', ...extra });
+  const d = Number(delayMin) || 0;
+
+  if (refunded) return no('EU-2021-782-REFUND', 'You took a refund, so there’s no delay compensation as well.', { source: RAIL.eu, state: 'refunded' });
+  if (op === 'oebb' && kind === 'klimaticket') return no('AT-KLIMATICKET', 'Klimaticket and annual passes aren’t covered by this claim.');
+  if (op === 'oebb' && kinds.length && kinds.every(k => RAIL.oebbRegional.includes(k))) return no('AT-REGIONAL', `An ÖBB regional ticket (${kinds.join(', ')}) gets no compensation: it needs at least one long-distance train (${RAIL.oebbLongDistance}).`);
+  const notRail = kinds.find(k => RAIL.dbNotRail.includes(k));
+  if (op === 'db' && notRail) return no('DE-NOT-RAIL', `${notRail} isn’t covered by Deutsche Bahn’s rail compensation.`);
+  if (informedBeforePurchase) return no('EU-2021-782-BEFORE-PURCHASE', 'No compensation when the delay was announced before you bought the ticket.', { source: RAIL.eu });
+  if (missedConnection && !throughTicket) return no('EU-2021-782-THROUGH', 'A missed connection is covered only on a single through-ticket.', { source: RAIL.eu });
+  if (RAIL.forceMajeure.includes(String(cause || '').toLowerCase())) return no('EU-2021-782-FORCE-MAJEURE', `Excluded as force majeure (${String(cause).replace('_', ' ')}). A staff strike would still count.`, { source: RAIL.eu });
+  if (d < 60) return no('EU-2021-782-UNDER-60', 'Under 60 minutes late at the destination: no rail compensation.', { state: 'on_time' });
+
+  const flat = op === 'db' ? RAIL.season[kind] : null;
+  if (flat) {
+    const amount = flat[Number(travelClass) === 1 ? 1 : 0];
+    if (amount < 4) return { owedEur: 0, percent: 0, batchedEur: amount, rule: `Season ticket: €${amount.toFixed(2)} for this delay, paid once your delays add up to €4.`, ruleId: 'DE-SEASON', source: RAIL.db, eligible: false, state: 'below_minimum_batched' };
+    return { owedEur: amount, percent: 0, rule: `Season ticket: a flat €${amount.toFixed(2)} for a 60+ minute delay.`, ruleId: 'DE-SEASON', source: RAIL.db, eligible: true, state: 'claimable' };
   }
-  let amount = Math.round(priceEur * pct) / 100;
-  if (pct && amount < 4) {
-    rule += ', but under the EUR 4 minimum, so nothing is paid';
-    amount = 0;
-  }
-  return { owedEur: amount, percent: amount ? pct : 0, rule };
+  if (!(Number(priceEur) > 0)) return { owedEur: 0, percent: 0, rule: 'Fare unknown: ask the traveller for the ticket price before estimating.', needsPrice: true, ruleId: 'EU-2021-782-MISSING-FARE', source, eligible: false, state: 'needs_proof' };
+
+  const pct = d >= 120 ? 50 : 25;
+  const amount = Math.floor(Math.round(Number(priceEur) * 100) * pct / 100) / 100; // whole cents, rounded down
+  let rule = d >= 120 ? '120+ minutes late: 50% of the fare' : '60-119 minutes late: 25% of the fare';
+  if (amount < 4) return { owedEur: 0, percent: 0, rule: rule + ', but under the EUR 4 minimum, so nothing is paid', ruleId: 'EU-2021-782-MIN-4', source, eligible: false, state: 'ineligible' };
+  return { owedEur: amount, percent: pct, rule, ruleId: `EU-2021-782-${pct}`, source, eligible: true, state: 'claimable' };
 }
 
 // Ferries: Regulation (EU) 1177/2010.
@@ -151,4 +192,4 @@ function bagDeadline({ kind, date }) {
   };
 }
 
-module.exports = { airCompensation, hotelDuty, railCompensation, ferryRights, busRights, bagDeadline };
+module.exports = { airCompensation, hotelDuty, railCompensation, railOperator, trainTypes, RAIL, ferryRights, busRights, bagDeadline };

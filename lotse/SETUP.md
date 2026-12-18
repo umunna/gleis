@@ -1,32 +1,16 @@
 # On-site setup for Lotse
 
-Paste credits here when they are handed out. Nothing else in the agent needs to change.
-
-## Before credits
+Paste keys into `lotse/.env` (never commit it). Nothing else in the agent needs to change.
 
 ```bash
 cd lotse
 cp .env.example .env
-npm run credits
-npm run demo
-npm run demo:call
+npm install
+npm start    # http://localhost:3000
+npm test
 ```
 
-`npm run demo` uses the offline brain, live trains from Transitous when the network works, and a labelled fallback if it does not. The contact call waits for confirmation.
-
-`npm run demo:call` is the same chain with the call confirmed. Without Mazed keys the call is simulated and labelled.
-
-The JSON API is `npm start`. There is no phone UI until a design direction is approved.
-
-## When Grok credits arrive
-
-1. Open `.env`.
-2. Paste the key after `XAI_API_KEY=`.
-3. Leave `MODEL=grok-4.7` unless the organisers name another model.
-4. If they give a different API host, put it in `XAI_BASE_URL`.
-5. Run `npm run credits`, then `npm run demo:grok`.
-
-If Grok fails, Lotse falls back to the offline brain and says so.
+**Grok:** paste `XAI_API_KEY`. Leave `MODEL=grok-4.7` unless the organisers name another model; a different API host goes in `XAI_BASE_URL`. Without the key, Lotse uses its offline brain and says so.
 
 ## When Grok Bot is ready
 
@@ -35,7 +19,7 @@ Grok Bot connects two ways. Use either or both.
 **Grok Bot wakes on our trip events (webhook trigger).**
 1. On site, ask the Bot for a routine with a webhook trigger.
 2. Open the routine. Paste its URL into `GROK_BOT_WEBHOOK_URL` and its key into `GROK_BOT_WEBHOOK_KEY`.
-3. Run `npm run credits`. Each demo now POSTs the trip event to the routine. A 200 means a run started, not that it finished.
+3. Each agent run now POSTs the trip event to the routine. A 200 means a run started, not that it finished.
 
 **Grok Bot uses Lotse as a tool (MCP).** Grok Bot runs in the cloud, so it needs a public address for this laptop.
 1. Put any long random string in `LOTSE_MCP_TOKEN`.
@@ -45,28 +29,9 @@ Grok Bot connects two ways. Use either or both.
 
 Limits from the Grok Bot docs: 200 runs an hour per routine, scheduled runs at least 5 minutes apart.
 
-## When the call service is ready ("Mazed")
-
-mazed.io is a consumer maze app with no public API, so check the exact product with the organisers. Then:
-
-1. Paste the call endpoint into `MAZED_API_URL` and the key into `MAZED_API_KEY`. If the key goes in another header, name it in `MAZED_AUTH_HEADER`.
-2. Put the demo phone number in `CONTACT_PHONE` (a teammate's phone).
-3. For live status and transcript, set `LOTSE_HOOK_SECRET` and `PUBLIC_URL`. Lotse sends the service a callback URL `<PUBLIC_URL>/hooks/call/<session>?key=<secret>`; each update shows up on `GET /events/<session>` as a `call` event.
-4. If the service expects other field names, change only `body()` in `mazed.js`.
-
-Until step 1 is done the call is simulated and labelled. Either way Lotse calls only after the traveller confirms in the app, says it is an AI first, and records nothing.
-
-## When voice is ready
-
-Voice comes on with `XAI_API_KEY`. The phone asks `POST /voice/token` for a 5-minute token and connects to xAI's realtime voice directly, so the key never leaves the laptop. Without the key, the app falls back to typing.
-
-## Following the agent live
-
-`POST /demo` answers at once with a session id. `GET /events/<id>` streams `start`, one `step` per tool, `call` updates and the `summary`. The call and listening animations on the design board (A1, A2) follow these events.
-
 ## What stays in code
 
-Euro amounts, the hotel duty, and the confirmation gate are in `rules.js` and `mazed.js`. The model is not allowed to invent them.
+Euro amounts, the hotel duty, and the confirmation gate are in `rules.js`, `calls.js` and `mazed.js`. The model is not allowed to invent them.
 
 ## Deploying: Vercel for the site, Render for the agent
 
@@ -120,3 +85,18 @@ Nothing is bought or submitted. A message counts as delivered only when the call
 **Fallback:** `node tools/capture-replay.js` saves a real disrupted train as `fixtures/replay.json`. If live data fails on stage, Lotse replays it, labelled "Replay of real data, captured <time>" everywhere. Re-run it shortly before judging.
 
 Settings: `WATCH_THRESHOLD_MIN` (default 20), `WATCH_INTERVAL_SEC` (default 60), `TRAVELLER_PHONE`.
+
+## Real phone calls with Mazed (your phone rings)
+
+**Without a phone line** (only `MAZED_API_KEY` and the three LiveKit keys): Percept-1 still talks live, inside the app. When Lotse calls, tap Answer: the app joins the call room, turns on your microphone, and you talk with Percept-1. The yes/no buttons stay as a backup. Calls to the contact stay simulated until the phone line is added.
+
+Mazed's Percept-1 is the voice. It talks inside a LiveKit call room, and LiveKit dials the phone through an outbound phone line. Per call, the server runs `agent/call.py`: it opens a room, LiveKit rings the number, and when you pick up Percept-1 explains the disruption, answers questions and reports your yes or no back to the rescue. Contacts get the same kind of call; their message counts as delivered only when Percept-1 confirms they heard it. Nothing is recorded.
+
+1. **Mazed key:** `MAZED_API_KEY=` in `.env` (from the organisers).
+2. **LiveKit Cloud** (free): cloud.livekit.io > new project > Settings > Keys: `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`.
+3. **Outbound phone line:** LiveKit can only dial out through a phone-line provider (Twilio, Telnyx, Plivo…). With a Twilio trial: verify your mobile, buy a number, create an Elastic SIP Trunk with credentials, then in LiveKit > Telephony > SIP trunks add an **outbound** trunk with that address, number and credentials. Put its ID (`ST_…`) in `LIVEKIT_SIP_TRUNK_ID`.
+4. **Who may be called:** `TRAVELLER_PHONE=+43…` (the presenter) and `CONTACT_PHONE=+…` (the contact). Lotse never calls any other number.
+5. **Python agent** (once): `python3 -m venv agent/.venv && agent/.venv/bin/pip install -r agent/requirements.txt`. The Docker image does this itself.
+6. **Test:** `node tools/test-call.js` rings `TRAVELLER_PHONE`; `node tools/test-call.js contact` rings `CONTACT_PHONE`.
+
+Render now builds from the Dockerfile (Node and Python together). Paste the same keys there.

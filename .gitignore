@@ -6,3 +6,6 @@ lotse/data/sessions/
 lotse/data/memory/
 *.log
 *:Zone.Identifier
+lotse/agent/.venv/
+__pycache__/
+lotse/new_feature/

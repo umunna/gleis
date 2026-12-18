@@ -22,6 +22,29 @@ assert.equal(rail(120, 60), 30);
 assert.equal(rail(72, 12), 0); // €3 is under the €4 minimum
 assert.equal(rail(90, ''), 0); // unknown fare: no guess
 
+// Merged from the teammate's engine (Project X tests): same cases, same answers.
+const R = o => r.railCompensation({ delayMin: 60, priceEur: 89.90, operator: 'db', trainTypes: ['ICE'], ...o });
+eq([R({ delayMin: 59, priceEur: 100 }).owedEur, R({ delayMin: 59 }).ruleId], [0, 'EU-2021-782-UNDER-60']);
+eq([R({ priceEur: 59 }).owedEur, R({ priceEur: 59 }).ruleId], [14.75, 'EU-2021-782-25']);
+assert.equal(R({ delayMin: 119, priceEur: 59 }).owedEur, 14.75);
+eq([R({ delayMin: 120 }).owedEur, R({ delayMin: 120 }).ruleId], [44.95, 'EU-2021-782-50']);
+assert.equal(R({ priceEur: 16 }).owedEur, 4); // exactly €4 is paid
+eq([R({ priceEur: 15.96 }).owedEur, R({ priceEur: 15.96 }).ruleId], [0, 'EU-2021-782-MIN-4']); // €3.99 is not
+assert.ok(R({ priceEur: null, delayMin: 80 }).needsPrice);
+eq([R({ refunded: true, delayMin: 130 }).owedEur, R({ refunded: true }).state], [0, 'refunded']);
+eq([R({ cause: 'weather', delayMin: 95, priceEur: 40 }).ruleId, R({ cause: 'strike', delayMin: 95, priceEur: 40 }).owedEur], ['EU-2021-782-FORCE-MAJEURE', 10]);
+const rex = R({ operator: 'oebb', trainTypes: ['REX'], delayMin: 70, priceEur: 12 });
+eq([rex.ruleId, rex.owedEur, /long-distance/.test(rex.rule)], ['AT-REGIONAL', 0, true]);
+const rj = R({ operator: 'oebb', trainTypes: ['REX', 'RJ'], delayMin: 78, priceEur: 59 });
+eq([rj.owedEur, /oebb\.at/.test(rj.source)], [14.75, true]);
+const dt = R({ ticketKind: 'deutschlandticket', trainTypes: ['S'], delayMin: 65, priceEur: null });
+eq([dt.owedEur, dt.batchedEur, dt.state], [0, 1.5, 'below_minimum_batched']);
+assert.equal(R({ ticketKind: 'bahncard100', travelClass: 1 }).owedEur, 15);
+assert.equal(R({ trainTypes: ['BUS'] }).ruleId, 'DE-NOT-RAIL');
+assert.equal(R({ missedConnection: true, throughTicket: false }).ruleId, 'EU-2021-782-THROUGH');
+eq([r.railOperator('DB Fernverkehr AG'), r.railOperator('ÖBB-Personenverkehr AG'), r.railOperator('NS')], ['db', 'oebb', '']);
+eq(r.trainTypes(['ICE 2311', 'RJX 62', 'S 3']), ['ICE', 'RJX', 'S']);
+
 (async () => {
   const ctx = { trip, confirmCall: false };
   const call = await tools.run('call_contact', { contact: 'Sam', message: 'x', confirmed: true }, ctx);

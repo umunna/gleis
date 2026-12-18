@@ -46,4 +46,4 @@ async function handle(msg) {
   return { jsonrpc: '2.0', id, error: { code: -32601, message: 'Method not found: ' + method } };
 }
 
-module.exports = { handle, TOOLS };
+module.exports = { handle };

@@ -107,12 +107,12 @@ function cardHTML(c, id, k) {
     <div class="actions"><button class="btn" data-copy="${id}-${k}">Copy</button>${navigator.share ? `<button class="btn ghost" data-share="${id}-${k}">Share</button>` : ''}</div>
     <p class="fine muted">You send it. I never file anything for you.</p></section>`;
   if (c.type === 'call') return `<section class="card">
-    <header><h3>Call ${esc(c.who)}?</h3>${config.calls === 'simulated' ? src('Simulated') : ''}</header>
+    <header><h3>Call ${esc(c.who)}?</h3>${config.calls !== 'mazed' ? src('Simulated') : ''}</header>
     <p class="opening">“Hello, this is Lotse, an AI assistant calling for the traveller.”</p>
     <label for="cm-${id}-${k}">Then I’ll say</label>
     <textarea id="cm-${id}-${k}" data-callmsg="${id}-${k}">${esc(c.message)}</textarea>
     <button class="btn wide" data-call="${id}" data-who="${esc(c.who)}" data-k="${k}">Call ${esc(c.who)}</button>
-    <p class="fine muted">The call isn’t recorded.${config.calls === 'simulated' ? ' Calls are simulated until the call service is connected: nobody is dialled.' : ''}</p></section>`;
+    <p class="fine muted">The call isn’t recorded.${config.calls !== 'mazed' ? ' Calls are simulated until the call service is connected: nobody is dialled.' : ''}</p></section>`;
   if (c.type === 'stays') return `<section class="card">
     <header><h3>Beds nearby</h3>${src('OpenStreetMap')}</header>
     <ul class="list">${(c.places || []).map(p => `<li><div class="kv"><strong>${esc(p.name)}</strong><span class="val num fine">${esc(p.walkMin)} min walk</span></div>
@@ -171,6 +171,14 @@ function follow(id) {
   es.addEventListener('watch', e => { const d = JSON.parse(e.data); watchSnap[id] = { ...(watchSnap[id] || {}), phase: d.phase, last: d.state, replay: d.replay }; refreshWatch(id); });
   es.addEventListener('incoming', e => { const d = JSON.parse(e.data); lastIncoming[id] = d; watchSnap[id] = { ...(watchSnap[id] || {}), phase: 'calling' }; refreshWatch(id); if (fresh(d)) ring(id, d); });
   es.addEventListener('voice', e => { const d = JSON.parse(e.data); if (fresh(d)) callLine(id, d); });
+  es.addEventListener('phonecall', e => {
+    const d = JSON.parse(e.data);
+    if (!fresh(d)) return;
+    if (d.status === 'answered' && !d.live && call?.id === id && !call.answered) { const t = $('#call .glowtxt'); if (t) t.textContent = 'You picked up. Lotse is talking with you on the phone.'; }
+    if (d.status === 'answered' && d.live && call?.id === id) liveNote('Lotse is listening. Just talk.');
+    if (d.status === 'failed' && !d.live) toast('Your phone didn’t ring', `${d.error || ''} Answer here instead.`);
+    if (d.status === 'failed' && d.live && call?.id === id && call.live) liveFallback(id, d.error);
+  });
   es.addEventListener('message', e => {
     const d = JSON.parse(e.data);
     for (const m of thread) for (const c of m.cards || []) if (c.type === 'plan' && c.message && c.message.at === d.at) c.message = d;
@@ -236,22 +244,66 @@ function ring(id, d) {
     <div class="answers"><button class="btn ghost" data-later>Later</button><button class="btn answer" data-answer>Answer</button></div>
   </div>`;
   wake(ov);
-  ringtone(true);
+  if (d.phone) {
+    $('#clt', ov).textContent = 'Lotse is calling your phone';
+    $('.glowtxt', ov).textContent = `About ${label}. Pick up your phone, or answer here.`;
+    $('[data-answer]', ov).textContent = 'Answer here';
+    $('[data-later]', ov).textContent = 'Close';
+  } else ringtone(true);
   document.title = 'Lotse is calling';
   $('[data-answer]', ov).onclick = () => answerCall(id, d);
   $('[data-answer]', ov).focus();
   $('[data-later]', ov).onclick = closeCall;
 }
-function closeCall() { ringtone(false); document.title = 'Lotse'; try { speechSynthesis.cancel(); } catch {} speakQ.p = Promise.resolve(); const ov = $('#call'); sleep(ov); ov.hidden = true; ov.innerHTML = ''; call = null; }
+// ---------- live voice: Mazed Percept-1 in a LiveKit room ----------
+function loadLiveKit() {
+  if (window.LivekitClient) return Promise.resolve(window.LivekitClient);
+  return new Promise((res, rej) => {
+    const sc = document.createElement('script');
+    sc.src = '/vendor/livekit-client.umd.js';
+    sc.onload = () => (window.LivekitClient ? res(window.LivekitClient) : rej(new Error('Voice library didn’t load.')));
+    sc.onerror = () => rej(new Error('Voice library didn’t load.'));
+    document.head.appendChild(sc);
+  });
+}
+function liveNote(text) { const n = $('#call [data-livenote]'); if (n) n.textContent = text; }
+function dropAudio() { for (const a of $$('audio[data-lotse-audio]')) a.parentNode?.removeChild(a); }
+async function liveConnect(id) {
+  const LK = await loadLiveKit();
+  const j = await api(`/watch/${id}/live`, { method: 'POST' });
+  const room = new LK.Room({ adaptiveStream: true });
+  room.on(LK.RoomEvent.TrackSubscribed, track => {
+    if (track.kind !== 'audio') return;
+    const el = track.attach(); el.dataset.lotseAudio = '1'; el.hidden = true; document.body.appendChild(el);
+  });
+  room.on(LK.RoomEvent.Disconnected, () => { dropAudio(); if (call?.room === room) call.room = null; });
+  await room.connect(j.url, j.token);
+  await room.startAudio?.();
+  await room.localParticipant.setMicrophoneEnabled(true);
+  return room;
+}
+function liveEnd() { const r = call?.room; if (r) { call.room = null; try { r.disconnect(); } catch {} } dropAudio(); }
+async function liveFallback(id, why) {
+  if (!call || call.id !== id) return;
+  liveEnd(); call.live = false;
+  liveNote('Live voice didn’t start, so I’ll read it out.');
+  if (why) console.warn('live voice:', why);
+  for (const line of call.d.lines) { if (!call?.answered) return; addLine('Lotse', line); await sayAloud(line); }
+  const opts = $('#call [data-opts]'); if (opts) opts.hidden = false;
+  const v = $('#call [data-voice]'); if (v) v.hidden = false;
+}
+
+function closeCall() { liveEnd(); ringtone(false); document.title = 'Lotse'; try { speechSynthesis.cancel(); } catch {} speakQ.p = Promise.resolve(); const ov = $('#call'); sleep(ov); ov.hidden = true; ov.innerHTML = ''; call = null; }
 async function answerCall(id, d) {
   ringtone(false); document.title = 'Lotse';
   try { speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance('')); } catch {} // iOS: speaking needs this tap
   const ov = $('#call');
-  call = { id, d, answered: true };
+  call = { id, d, answered: true, live: !!d.live };
   ov.innerHTML = `<div class="sheet center calling" role="dialog" aria-modal="true" aria-labelledby="clt">
     ${orbHTML('calling', 'min(34vw, 18vh, 150px)', '0:00')}
     <h2 id="clt">Lotse</h2>
     ${d.replay ? '<span class="replay-tag">Replay of real data</span>' : ''}
+    ${d.live ? '<p class="fine"><span class="glowtxt" data-livenote>Connecting you to Lotse…</span></p>' : ''}
     <ol class="thread" data-lines aria-live="polite"></ol>
     <div class="answers" data-opts hidden>${d.options.map(o => `<button class="btn${/^no/i.test(o) ? ' ghost' : ''}" data-opt="${esc(o)}">${esc(o)}</button>`).join('')}<button class="round ghost" data-voice aria-label="Answer by voice"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11.5" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg></button></div>
     <button class="link" data-hang style="color:#fff">Hang up</button>
@@ -267,6 +319,18 @@ async function answerCall(id, d) {
   };
   $$('[data-opt]', ov).forEach(b => (b.onclick = () => post(b.dataset.opt)));
   $('[data-voice]', ov).onclick = () => listen(t => post(t));
+  if (d.live) {
+    // Percept-1 speaks and listens; the buttons stay as a quiet backup.
+    $('[data-voice]', ov).hidden = true;
+    $('[data-opts]', ov).hidden = false;
+    try {
+      const room = await liveConnect(id);
+      if (!call?.answered || call.id !== id) { room.disconnect(); return; }
+      call.room = room;
+      liveNote('Connected. Lotse is about to speak. Nothing is recorded.');
+    } catch (e) { liveFallback(id, e.message); }
+    return;
+  }
   for (const line of d.lines) { if (!call?.answered) return; addLine('Lotse', line); await sayAloud(line); }
   if (!call?.answered) return;
   const opts = $('[data-opts]', ov); if (opts) opts.hidden = false;
@@ -280,12 +344,13 @@ function addLine(who, text) {
 function callLine(id, d) {
   if (!call || call.id !== id || !call.answered) return;
   addLine(d.speaker, d.text);
-  if (d.speaker === 'Lotse') sayAloud(d.text);
+  if (d.speaker === 'Lotse' && !call.live) sayAloud(d.text); // live: Percept-1's own voice is already playing
 }
 async function callDone(id, d) {
   if (!call || call.id !== id) return;
   await speakQ.p;
   if (!call || call.id !== id) return; // hung up meanwhile
+  if (call.live) setTimeout(liveEnd, 9000); // let Percept-1 finish its last sentence
   const ov = $('#call'), o = d.outcome || {};
   const opts = $('[data-opts]', ov); if (opts) opts.remove();
   const hang = $('[data-hang]', ov); if (hang) hang.remove();

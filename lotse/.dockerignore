@@ -9,3 +9,6 @@ product
 mainprototyp-old-v7
 *.pdf
 *.log
+agent/.venv
+__pycache__
+new_feature

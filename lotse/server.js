@@ -3,24 +3,19 @@ const fs = require('fs');
 const path = require('path');
 const { loadEnv, present } = require('./env');
 loadEnv();
-const { status } = require('./credits');
-const { runDemo, newId, trip } = require('./agent');
-const sessionStore = require('./session');
+const { newId } = require('./agent');
 const events = require('./events');
-const voice = require('./voice');
 const mcp = require('./mcp');
 const mazed = require('./mazed');
 const calls = require('./calls');
 const rules = require('./rules');
 const lookups = require('./lookups');
-const guide = require('./guide');
 const converse = require('./converse');
 const stt = require('./voice-stt');
 const watch = require('./watch');
 
 const port = Number(process.env.PORT || 3000);
 const WEB = path.join(__dirname, 'web');
-const okId = id => /^s[a-z0-9]+$/.test(id);
 
 function json(res, code, body) {
   res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -69,64 +64,20 @@ const num = v => (v === '' || v == null ? null : Number(v));
 
 const routes = [
   ['GET', /^\/healthz$/, (req, res) => json(res, 200, { ok: true })],
-  ['GET', /^\/credits$/, (req, res) => json(res, 200, status())],
 
   // What the app can do right now, so it never promises what isn't switched on.
   ['GET', /^\/config$/, (req, res) => json(res, 200, {
     grok: present('XAI_API_KEY'),
-    voice: present('XAI_API_KEY') ? 'xai' : 'browser',
     stt: present('XAI_API_KEY'),
     calls: mazed.mode(),
-    flightStatus: present('AERODATABOX_KEY'),
-    needsKey: Boolean(process.env.LOTSE_APP_KEY),
-    sampleTrip: { label: trip.label, traveller: trip.traveller, contact: trip.contact, from: trip.flight.fromCity, to: trip.flight.toCity },
-  })],
-
-  // The deep agent run (flight cancelled). Answers at once; steps arrive on /events/:id.
-  ['POST', /^\/case$/, guarded(async (req, res) => {
-    const b = await readBody(req);
-    const id = newId();
-    runDemo({ confirmCall: false, id, userMessage: String(b.text || '').slice(0, 1000) || undefined })
-      .catch(e => events.emit(id, 'error', { error: String(e.message || e) }));
-    return json(res, 202, { sessionId: id });
-  })],
-  ['POST', /^\/demo$/, guarded(async (req, res, url) => {
-    const confirmCall = url.searchParams.get('confirmCall') === '1';
-    if (url.searchParams.get('wait') === '1') return json(res, 200, await runDemo({ confirmCall }));
-    const id = newId();
-    runDemo({ confirmCall, id }).catch(e => events.emit(id, 'error', { error: String(e.message || e) }));
-    return json(res, 202, { sessionId: id, events: `/events/${id}` });
   })],
 
   ['GET', /^\/events\/(s[a-z0-9]+)$/, (req, res, url, m) => events.stream(m[1], res)],
-  ['GET', /^\/session\/([^/]+)$/, (req, res, url, m) => {
-    if (!okId(m[1])) return json(res, 400, { error: 'Bad session id' });
-    const s = sessionStore.load(m[1]);
-    if (!s) return json(res, 404, { error: 'No session' });
-    const { messages, ...pub } = s; // the model transcript stays on the server
-    return json(res, 200, pub);
-  }],
-
   // The traveller pressed "Call" after reading what Lotse will say: that press is the yes.
   ['POST', /^\/session\/(s[a-z0-9]+)\/call$/, guarded(async (req, res, url, m) => {
     const b = await readBody(req);
     return json(res, 200, await calls.place({ sessionId: m[1], contact: b.contact, message: b.message }));
   })],
-
-  ['POST', /^\/rights$/, async (req, res) => {
-    const b = await readBody(req);
-    if (b.mode === 'ferry') return json(res, 200, rules.ferryRights({ cancelled: !!b.cancelled, departureDelayMin: num(b.departureDelayMin), arrivalDelayMin: num(b.arrivalDelayMin), crossingMin: num(b.crossingMin), priceEur: num(b.priceEur), weather: !!b.weather, nightNeeded: !!b.nightNeeded }));
-    if (b.mode === 'bus') return json(res, 200, rules.busRights({ distanceKm: num(b.distanceKm), cancelled: !!b.cancelled, departureDelayMin: num(b.departureDelayMin), choiceOffered: b.choiceOffered === false || b.choiceOffered === 'no' ? false : true, tripOver3h: !!b.tripOver3h, nightNeeded: !!b.nightNeeded, priceEur: num(b.priceEur), severeWeather: !!b.severeWeather }));
-    if (b.mode === 'bag') return json(res, 200, rules.bagDeadline({ kind: b.kind === 'damaged' ? 'damaged' : 'delayed', date: String(b.date || '') }));
-    if (b.mode === 'train') {
-      const r = rules.railCompensation({ delayMin: num(b.delayMin) || 0, priceEur: num(b.priceEur) });
-      const items = [{ label: 'Compensation', value: r.needsPrice ? 'add the fare' : `€${r.owedEur.toFixed(2)}`, owedEur: r.owedEur, rule: r.rule }];
-      if (num(b.delayMin) >= 60) items.unshift({ label: 'Carry on later, reroute or refund', value: 'your choice', rule: 'Expected 60+ minutes late: you may choose (Art. 18).' });
-      if (b.nightNeeded) items.push({ label: 'A hotel tonight', value: 'yes', rule: 'When a night is needed and it’s physically possible (Art. 20).' });
-      return json(res, 200, { mode: 'train', items, owedEur: r.owedEur, source: 'Regulation (EU) 2021/782, rail passenger rights. Delay counts at your destination.' });
-    }
-    return json(res, 400, { error: 'mode must be ferry, bus, train or bag' });
-  }],
 
   // One turn of the conversation. Answers at once with an id; steps and the reply stream on /events/:id.
   ['POST', /^\/chat$/, guarded(async (req, res) => {
@@ -151,6 +102,7 @@ const routes = [
   })],
   ['GET', /^\/watch\/(s[a-z0-9]+)$/, (req, res, url, m) => { const w = watch.getWatch(m[1]); return w ? json(res, 200, w) : json(res, 404, { error: 'Not watching that trip.' }); }],
   ['POST', /^\/watch\/(s[a-z0-9]+)\/answer$/, guarded(async (req, res, url, m) => { const b = await readBody(req, 2e4); return json(res, 200, await watch.answer(m[1], b.text)); })],
+  ['POST', /^\/watch\/(s[a-z0-9]+)\/live$/, guarded(async (req, res, url, m) => { const j = await watch.liveJoin(m[1]); return j ? json(res, 200, j) : json(res, 409, { error: 'Lotse isn’t calling about this trip right now.' }); })],
   ['POST', /^\/watch\/(s[a-z0-9]+)\/check$/, guarded(async (req, res, url, m) => json(res, 200, await watch.checkNow(m[1])))],
   ['POST', /^\/watch\/(s[a-z0-9]+)\/stop$/, guarded(async (req, res, url, m) => json(res, 200, watch.stop(m[1])))],
 
@@ -162,35 +114,11 @@ const routes = [
     return json(res, 200, await stt.transcribe(buf, mime, url.searchParams.get('lang') || ''));
   })],
 
-  ['POST', /^\/ask$/, guarded(async (req, res) => {
-    const b = await readBody(req, 2e5);
-    const where = b.where && isFinite(b.where.lat) && isFinite(b.where.lon) ? { lat: Number(b.where.lat), lon: Number(b.where.lon) } : null;
-    return json(res, 200, await guide.ask({ question: b.question, trip: b.trip, where }));
-  })],
   ['POST', /^\/trip\/read$/, guarded(async (req, res) => {
     const b = await readBody(req, 6e6);
     const image = typeof b.image === 'string' && /^data:image\/(jpeg|png|webp);base64,/.test(b.image) ? b.image : null;
     return json(res, 200, await lookups.readTrip({ text: b.text || '', image }));
   })],
-  ['GET', /^\/trains$/, async (req, res, url) => {
-    const from = url.searchParams.get('from'), to = url.searchParams.get('to');
-    if (!from || !to) return json(res, 400, { error: 'from and to are needed' });
-    return json(res, 200, await lookups.trainsBetween(from, to, url.searchParams.get('after')));
-  }],
-  ['GET', /^\/stays$/, async (req, res, url) => json(res, 200, await lookups.stays(url.searchParams.get('lat'), url.searchParams.get('lon')))],
-  ['GET', /^\/flight-status$/, async (req, res, url) => json(res, 200, await lookups.flightStatus(url.searchParams.get('number') || '', url.searchParams.get('date') || ''))],
-
-  ['POST', /^\/voice\/token$/, guarded(async (req, res) => json(res, 200, await voice.token()))],
-
-  ['POST', /^\/hooks\/call\/(s[a-z0-9]+)$/, async (req, res, url, m) => {
-    const secret = process.env.LOTSE_HOOK_SECRET || '';
-    if (!secret || url.searchParams.get('key') !== secret) return json(res, 401, { error: 'Bad key' });
-    const b = await readBody(req);
-    if (watch.hook(m[1], b)) return json(res, 200, { ok: true });
-    events.emit(m[1], 'call', { status: b.status || b.event || b.type || 'update', text: b.transcript || b.text || null, speaker: b.speaker || null, simulated: false });
-    return json(res, 200, { ok: true });
-  }],
-
   ['POST', /^\/mcp$/, async (req, res) => {
     const token = process.env.LOTSE_MCP_TOKEN || '';
     if (!token) return json(res, 404, { error: 'MCP is off. Set LOTSE_MCP_TOKEN in .env.' });

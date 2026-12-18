@@ -91,15 +91,15 @@ function makeTools(ctx) {
       return { owed_eur: r.owedEur, estimate: r.estimate, rule: r.rule, hotel_needed: hotel.hotelNeeded, distance_km: km_ };
     },
 
-    async train_rights({ delay_min, price_eur, night_needed }) {
-      const r = rules.railCompensation({ delayMin: Number(delay_min) || 0, priceEur: price_eur });
-      const items = [{ label: 'Compensation', value: r.needsPrice ? 'need the fare' : euro(r.owedEur), rule: r.rule }];
+    async train_rights({ delay_min, price_eur, night_needed, operator, train_types, ticket_kind, travel_class, cause, refunded, missed_connection, through_ticket }) {
+      const r = rules.railCompensation({ delayMin: Number(delay_min) || 0, priceEur: price_eur, operator, trainTypes: train_types || [], ticketKind: ticket_kind, travelClass: travel_class, cause, refunded: !!refunded, missedConnection: !!missed_connection, throughTicket: through_ticket !== false });
+      const items = [{ label: 'Compensation', value: r.needsPrice ? 'need the fare' : r.batchedEur ? `${euro(r.batchedEur)}, paid from €4` : euro(r.owedEur), rule: r.rule }];
       if (Number(delay_min) >= 60) items.unshift({ label: 'Carry on later, reroute or refund', value: 'your choice', rule: 'Expected 60+ minutes late: you may choose (Art. 18).' });
       if (Number(delay_min) >= 60) items.push({ label: 'Meals and drinks', value: 'owed', rule: 'In reasonable relation to the wait (Art. 20).' });
       if (night_needed) items.push({ label: 'A hotel tonight', value: 'owed', rule: 'When a night is needed and it’s physically possible (Art. 20).' });
       step(r.owedEur ? `The railway owes you ${euro(r.owedEur)}` : 'Checked train compensation', r.rule, 'Rail rights 2021/782, worked out in code');
       owedCard('What the railway owes you', { mode: 'train', items: [], owedEur: r.owedEur, source: 'Regulation (EU) 2021/782. Delay counts at your final stop.' }, items);
-      return { owed_eur: r.owedEur, needs_price: !!r.needsPrice, rule: r.rule };
+      return { owed_eur: r.owedEur, needs_price: !!r.needsPrice, rule: r.rule, rule_id: r.ruleId, state: r.state, batched_eur: r.batchedEur ?? null, source: r.source };
     },
 
     async ferry_rights(a) {
@@ -176,7 +176,7 @@ const TOOL_DEFS = [
   ['find_trains', 'Real trains between two places (station or city names), live where operators share it.', { from: { type: 'string' }, to: { type: 'string' }, after: { type: 'string', description: 'ISO time, optional' } }, ['from', 'to']],
   ['find_stays', 'Places to sleep near the traveller ("me") or near a named place.', { near: { type: 'string' } }],
   ['flight_rights', 'EU 261 money and care for a cancelled or delayed flight. Distance is measured in code.', { from: { type: 'string' }, to: { type: 'string' }, cancelled: { type: 'boolean' }, arrival_delay_min: { type: 'number' }, reroute_arrival_delay_min: { type: 'number' }, notice_days: { type: 'number' }, cause: { type: 'string', enum: ['unknown', 'extraordinary', 'airline'] }, night_needed: { type: 'boolean' } }, ['from', 'to']],
-  ['train_rights', 'Rail compensation (2021/782). Delay at the final stop.', { delay_min: { type: 'number' }, price_eur: { type: 'number' }, night_needed: { type: 'boolean' } }, ['delay_min']],
+  ['train_rights', 'Rail compensation (2021/782, with Deutsche Bahn and ÖBB rules). Delay at the final stop. Pass only what the traveller said or the ticket shows; leave the rest out.', { delay_min: { type: 'number' }, price_eur: { type: 'number' }, night_needed: { type: 'boolean' }, operator: { type: 'string', enum: ['db', 'oebb', 'other'] }, train_types: { type: 'array', items: { type: 'string' }, description: 'e.g. ["ICE"], ["REX"], ["RJ","S"]' }, ticket_kind: { type: 'string', enum: ['single', 'deutschlandticket', 'season_local', 'season_long', 'bahncard100', 'klimaticket'] }, travel_class: { type: 'number', enum: [1, 2] }, cause: { type: 'string', enum: ['unknown', 'weather', 'natural_disaster', 'trespass', 'strike', 'operator'] }, refunded: { type: 'boolean' }, missed_connection: { type: 'boolean' }, through_ticket: { type: 'boolean' } }, ['delay_min']],
   ['ferry_rights', 'Ferry passenger rights (1177/2010).', { cancelled: { type: 'boolean' }, departure_delay_min: { type: 'number' }, arrival_delay_min: { type: 'number' }, crossing_min: { type: 'number' }, price_eur: { type: 'number' }, weather: { type: 'boolean' }, night_needed: { type: 'boolean' } }],
   ['bus_rights', 'Bus and coach rights (181/2011). Give distance_km or from and to.', { from: { type: 'string' }, to: { type: 'string' }, distance_km: { type: 'number' }, cancelled: { type: 'boolean' }, departure_delay_min: { type: 'number' }, choice_offered: { type: 'boolean' }, trip_over_3h: { type: 'boolean' }, night_needed: { type: 'boolean' }, price_eur: { type: 'number' }, severe_weather: { type: 'boolean' } }],
   ['bag_deadline', 'Deadline and steps for a delayed or damaged checked bag (Montreal Convention).', { kind: { type: 'string', enum: ['delayed', 'damaged'] }, date: { type: 'string', description: 'YYYY-MM-DD the bag reached them, or today' } }],
@@ -488,4 +488,4 @@ async function run({ id, text, history = [], state = {}, where = null }) {
   return reply;
 }
 
-module.exports = { run, readFacts, TOOL_DEFS };
+module.exports = { run };

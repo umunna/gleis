@@ -88,4 +88,4 @@ async function think(messages, ctx) {
   return mockBrain(messages, ctx);
 }
 
-module.exports = { think, mockBrain };
+module.exports = { think };
