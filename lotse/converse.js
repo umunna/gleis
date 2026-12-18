@@ -206,11 +206,13 @@ async function grokTurn(ctx, history, text) {
     { role: 'user', content: text },
   ];
   const failures = {};
+  const results = []; // what the tools really returned this turn: the only source of money and "live"
+  let corrected = 0;
   for (let i = 0; i < 10; i++) {
     const r = await fetch(base + '/chat/completions', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + process.env.XAI_API_KEY },
-      body: JSON.stringify({ model: process.env.MODEL || 'grok-4.7', messages, tools: TOOL_DEFS, tool_choice: 'auto' }),
+      body: JSON.stringify({ model: process.env.MODEL || 'grok-4.20-0309-non-reasoning', messages, tools: TOOL_DEFS, tool_choice: 'auto' }),
       signal: AbortSignal.timeout(45000),
     });
     const j = await r.json().catch(() => ({}));
@@ -227,16 +229,39 @@ async function grokTurn(ctx, history, text) {
           result = !tools[name] ? { error: 'Unknown tool' } : (failures[name] || 0) >= 2 ? { error: 'This tool failed twice and is off for this turn.' } : await tools[name](args);
         } catch (e) { result = { error: 'Tool failed: ' + e.message }; }
         if (result?.error) failures[name] = (failures[name] || 0) + 1;
+        results.push(JSON.stringify(result || {}));
         messages.push({ role: 'tool', tool_call_id: tc.id, content: JSON.stringify(result).slice(0, 6000) });
       }
       continue;
     }
     const raw = msg.content || '';
     const m = raw.match(/\{[\s\S]*\}/);
-    try { const o = JSON.parse(m ? m[0] : raw); return { reply: String(o.reply || '').slice(0, 1500), quick: (o.quick || []).slice(0, 4).map(String) }; }
-    catch { return { reply: raw.slice(0, 1500), quick: [] }; }
+    let out;
+    try { const o = JSON.parse(m ? m[0] : raw); out = { reply: String(o.reply || '').slice(0, 1500), quick: (o.quick || []).slice(0, 4).map(String) }; }
+    catch { out = { reply: raw.slice(0, 1500), quick: [] }; }
+    const wrong = unsupported(out.reply, results);
+    if (wrong && corrected < 2) { // send it back once or twice, never to the traveller
+      corrected++;
+      messages.push({ role: 'user', content: `System check, not from the traveller: your reply ${wrong}. Rewrite it using only what the tools returned. Same JSON format.` });
+      continue;
+    }
+    if (wrong) out.reply = 'I can’t say an amount or a live status for that yet. Tell me the fare, or the train number, and I’ll check it.';
+    return out;
   }
   return { reply: 'I took too many steps on that. Tell me again in one sentence and I’ll pick it up.', quick: [] };
+}
+
+// A reply may only name euro amounts a tool worked out, and may only say "live" when a tool
+// returned live data. Grok writes the words; the numbers and the live status come from code.
+function unsupported(reply, results) {
+  const facts = results.join(' ');
+  const known = new Set();
+  for (const n of facts.match(/\d+(?:\.\d+)?/g) || []) { const v = Number(n); known.add(String(v)); known.add(v.toFixed(2)); }
+  const said = [...reply.matchAll(/€\s?(\d+(?:[.,]\d{1,2})?)|(\d+(?:[.,]\d{1,2})?)\s?(?:€|EUR\b|euros?\b)/gi)].map(x => Number((x[1] || x[2]).replace(',', '.')));
+  const bad = said.filter(v => !known.has(String(v)) && !known.has(v.toFixed(2)));
+  if (bad.length) return `names €${bad.join(', €')}, which no tool worked out`;
+  if (/\blive\b/i.test(reply) && !/"live":true|"source":"live"/.test(facts)) return 'says "live", but no tool returned live data';
+  return null;
 }
 
 // ---------- Offline brain: reads facts from plain language ----------

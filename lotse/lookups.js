@@ -156,7 +156,7 @@ async function grokRead({ text, image }) {
   const r = await fetch(base + '/chat/completions', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + process.env.XAI_API_KEY },
-    body: JSON.stringify({ model: process.env.MODEL || 'grok-4.7', messages: [{ role: 'user', content }] }),
+    body: JSON.stringify({ model: process.env.VISION_MODEL || 'grok-4.7', messages: [{ role: 'user', content }] }),
     signal: AbortSignal.timeout(30000),
   });
   const j = await r.json().catch(() => ({}));

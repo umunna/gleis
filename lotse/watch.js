@@ -378,7 +378,7 @@ async function questionReply(w, t) {
       const base = (process.env.XAI_BASE_URL || 'https://api.x.ai/v1').replace(/\/$/, '');
       const res = await fetch(base + '/chat/completions', {
         method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + process.env.XAI_API_KEY },
-        body: JSON.stringify({ model: process.env.MODEL || 'grok-4.7', messages: [
+        body: JSON.stringify({ model: process.env.MODEL || 'grok-4.20-0309-non-reasoning', messages: [
           { role: 'system', content: 'You are Lotse, an AI travel assistant, on a short voice call with the traveller about a disrupted train. Answer their question in one or two short spoken sentences using ONLY these facts. Never promise money or claim anything was booked or sent. End by asking whether to switch, if a better train exists. Facts: ' + JSON.stringify(F) },
           { role: 'user', content: t }] }),
         signal: AbortSignal.timeout(20000),

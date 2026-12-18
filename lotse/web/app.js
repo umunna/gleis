@@ -660,5 +660,7 @@ if (state.watch?.id) {
   }).catch(() => {});
 }
 
-api('/config').then(c => { config = { ...config, ...c }; draw(); attach.hidden = !config.grok; if (new URLSearchParams(location.search).get('talk') === '1') listen(); }).catch(() => {});
+// Render's free server sleeps when idle: say so instead of looking frozen.
+const waking = setTimeout(() => toast('Waking up Lotse', 'The server was asleep. The first answer takes about 30 seconds, then it’s quick.'), 2500);
+api('/config').finally(() => clearTimeout(waking)).then(c => { config = { ...config, ...c }; draw(); attach.hidden = !config.grok; if (new URLSearchParams(location.search).get('talk') === '1') listen(); }).catch(() => {});
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('/sw.js').catch(() => {});

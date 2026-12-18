@@ -72,7 +72,7 @@ async function grokBrain(messages) {
       Authorization: 'Bearer ' + process.env.XAI_API_KEY,
     },
     body: JSON.stringify({
-      model: process.env.MODEL || 'grok-4.7',
+      model: process.env.MODEL || 'grok-4.20-0309-non-reasoning',
       messages,
       tools: require('./tools').definitions,
       tool_choice: 'auto',
