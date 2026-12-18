@@ -5,7 +5,7 @@ ENV NODE_ENV=production PORT=3000 LOTSE_PYTHON=/app/agent/.venv/bin/python
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-venv ca-certificates curl && rm -rf /var/lib/apt/lists/*
 COPY agent/requirements.txt ./agent/requirements.txt
-RUN python3 -m venv agent/.venv && agent/.venv/bin/pip install --no-cache-dir -r agent/requirements.txt
+RUN python3 -m venv agent/.venv && agent/.venv/bin/pip install --no-cache-dir --timeout 120 --retries 8 -r agent/requirements.txt
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 COPY *.js ./
