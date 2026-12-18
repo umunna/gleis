@@ -1,10 +1,6 @@
-# Lotse
+# Lotse is in `lotse/`
 
-Lotse takes a traveller's trip problem through to an outcome: a new route, the compensation owed with the claim prepared, a stay if needed, and the people waiting told.
-
-On-site credit setup: see `SETUP.md`. Until Grok, Grok Bot and Mazed keys are pasted into `.env`, run `npm run credits` and `npm run demo`. There is no phone UI until a design direction is approved.
-
-The older Delay Rescue prototype is still in this folder. Start it with `npm run delay-rescue`.
+The current agent is in the `lotse/` folder. Start there: `lotse/README.md`.
 
 ---
 

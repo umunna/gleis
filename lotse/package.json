@@ -1,0 +1,14 @@
+{
+  "name": "lotse",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Lotse: agent that takes a trip problem through to an outcome",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "credits": "node check-credits.js",
+    "demo": "node run-demo.js --offline",
+    "demo:call": "node run-demo.js --offline --confirm-call",
+    "demo:grok": "node run-demo.js --confirm-call"
+  }
+}

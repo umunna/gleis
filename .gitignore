@@ -1,5 +1,7 @@
 .env
+lotse/.env
 node_modules/
+lotse/node_modules/
 lotse/data/sessions/
 lotse/data/memory/
 *.log

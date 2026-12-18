@@ -1,16 +1,11 @@
 {
-  "name": "lotse",
+  "name": "delay-rescue",
   "version": "1.0.0",
   "private": true,
-  "description": "Lotse: agent that takes a trip problem through to an outcome",
-  "main": "lotse/server.js",
+  "description": "Grok agent that rescues train travellers when their train is delayed",
+  "main": "server.js",
   "scripts": {
-    "start": "node lotse/server.js",
-    "credits": "node lotse/check-credits.js",
-    "demo": "node lotse/run-demo.js --offline",
-    "demo:call": "node lotse/run-demo.js --offline --confirm-call",
-    "demo:grok": "node lotse/run-demo.js --confirm-call",
-    "delay-rescue": "node server.js",
+    "start": "node server.js",
     "test-live": "node test-live.js"
   },
   "dependencies": {

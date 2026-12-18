@@ -5,6 +5,7 @@ Paste credits here when they are handed out. Nothing else in the agent needs to 
 ## Before credits
 
 ```bash
+cd lotse
 cp .env.example .env
 npm run credits
 npm run demo
@@ -46,10 +47,10 @@ Mazed's public docs were not published before the event. On site, read the canva
 - `MAZED_FROM_NUMBER` if they give one
 - `CONTACT_PHONE` for the demo call
 
-If their request body uses different field names, change only `lotse/mazed.js`. The rest of the agent stays the same.
+If their request body uses different field names, change only `mazed.js`. The rest of the agent stays the same.
 
 Calls still need the traveller to confirm. Lotse says it is an AI at the start of the call.
 
 ## What stays in code
 
-Euro amounts, the hotel duty, and the confirmation gate are in `lotse/rules.js` and `lotse/mazed.js`. The model is not allowed to invent them.
+Euro amounts, the hotel duty, and the confirmation gate are in `rules.js` and `mazed.js`. The model is not allowed to invent them.
