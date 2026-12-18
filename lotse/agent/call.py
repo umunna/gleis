@@ -3,7 +3,7 @@
 The Lotse server starts this script for each call and writes one JSON line to its
 stdin:
   {"id", "kind": "traveller" | "contact", "to": "+43...", "who", "instructions",
-   "keyterms": [...], "voice": "sophie" | "derek"}
+   "keyterms": [...], "voice": "sophie"}
 
 What happens:
   1. this script joins a fresh LiveKit room;
@@ -180,7 +180,7 @@ async def main() -> None:
 
         room.on("participant_disconnected", lambda p: p.identity == peer and done.set())
         percept = mazed.PerceptSession(
-            instructions=cfg.get("instructions", ""), tools=tools, voice=cfg.get("voice") or "sophie",
+            instructions=cfg.get("instructions", ""), tools=tools, voice="sophie",
             greet=True, participant_identity=peer, keyterms=cfg.get("keyterms") or [],
         )
         await percept.start(room)

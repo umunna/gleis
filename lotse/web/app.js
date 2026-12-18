@@ -199,14 +199,26 @@ function follow(id) {
 // ---------- Lotse calls you ----------
 let call = null, ringTimer = 0, ringCtx = null;
 const speakQ = { p: Promise.resolve() };
+// One calm female voice everywhere. Best natural ones first, then any female voice in the language.
+const SOFT = /Ava|Emma|Jenny|Aria|Libby|Sonia|Natasha|Samantha|Serena|Karen|Moira|Tessa|Fiona|Victoria|Allison|Susan|Zira|Hazel|Katja|Amala|Seraphina|Anna|Petra|Helena|Hedda|Ingrid|Colette|Denise|Elvira|Isabella|Elsa|Fenna|Google UK English Female|Google US English|female/i;
+const HARD = /Daniel|Guy|Ryan|Thomas|Alex|Fred|Arthur|Oliver|David|Mark|George|Conrad|Killian|Stefan|Henri|Male/i;
+function softVoice() {
+  const all = speechSynthesis.getVoices(), two = lang.slice(0, 2);
+  const mine = all.filter(v => v.lang === lang), near = all.filter(v => v.lang?.startsWith(two));
+  const ok = v => SOFT.test(v.name) && !HARD.test(v.name), good = v => /Natural|Neural|Premium|Enhanced|Online/i.test(v.name);
+  return mine.find(v => ok(v) && good(v)) || near.find(v => ok(v) && good(v)) || mine.find(ok) || near.find(ok)
+    || mine.find(v => !HARD.test(v.name)) || near.find(v => !HARD.test(v.name)) || null;
+}
+try { speechSynthesis.onvoiceschanged = () => {}; speechSynthesis.getVoices(); } catch {}
+
 function sayAloud(text) {
   speakQ.p = speakQ.p.then(() => new Promise(res => {
     const fallback = setTimeout(res, 900 + text.length * 65);
     try {
       if (!('speechSynthesis' in window)) return;
       const u = new SpeechSynthesisUtterance(text.replace(/€(\d+)/g, '$1 euros').replace(/\bmin\b/g, 'minutes'));
-      u.lang = lang; u.rate = 1.03;
-      const v = speechSynthesis.getVoices().find(v => v.lang === lang && /Samantha|Daniel|Google|Natural|Premium|Enhanced/i.test(v.name)) || speechSynthesis.getVoices().find(v => v.lang?.startsWith(lang.slice(0, 2)));
+      u.lang = lang; u.rate = 0.96; u.pitch = 1.05;
+      const v = softVoice();
       if (v) u.voice = v;
       u.onend = u.onerror = () => { clearTimeout(fallback); setTimeout(res, 250); };
       speechSynthesis.speak(u);
@@ -430,9 +442,8 @@ async function send(text, { voice = false } = {}) {
 function speak(text) {
   if (!('speechSynthesis' in window)) return;
   const u = new SpeechSynthesisUtterance(text.replace(/€(\d+)/g, '$1 euros'));
-  u.lang = lang; u.rate = 1.02;
-  const voices = speechSynthesis.getVoices();
-  const v = voices.find(v => v.lang === lang && /Samantha|Daniel|Google|Natural|Premium|Enhanced/i.test(v.name)) || voices.find(v => v.lang?.startsWith(lang.slice(0, 2)));
+  u.lang = lang; u.rate = 0.96; u.pitch = 1.05;
+  const v = softVoice();
   if (v) u.voice = v;
   speechSynthesis.speak(u);
 }

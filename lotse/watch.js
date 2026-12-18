@@ -334,7 +334,7 @@ function facts(w) {
 function travellerInstructions(w, lines, live) {
   const b = w.rescue.best;
   return [
-    `You are Lotse, an AI travel assistant, on a ${live ? 'voice call in the Lotse app' : 'phone call'} with the traveller you work for. Keep every reply short and natural: this is a voice call. English only.`,
+    `You are Lotse, an AI travel assistant, on a ${live ? 'voice call in the Lotse app' : 'phone call'} with the traveller you work for. Keep every reply short and natural: this is a voice call. English only. Your voice is soft, warm and unhurried, like a calm friend: someone whose trip just went wrong should feel looked after.`,
     `Open with this, in a calm friendly voice, then stop and listen: "${lines.join(' ')}"`,
     'Facts you may use. Never invent trains, times or money. Never say anything was booked, bought, paid or submitted:',
     JSON.stringify(facts(w)),

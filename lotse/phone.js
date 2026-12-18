@@ -59,7 +59,7 @@ function call({ id, kind, to, who, instructions, keyterms, onEvent, onAsk, via, 
   child.on('exit', code => { if (!ended) send({ event: code ? 'failed' : 'ended', error: code ? `Call agent stopped (${code}). ${errTail.split('\n').filter(Boolean).pop() || ''}` : undefined }); });
   child.stdin.on('error', () => {});
   child.on('exit', () => { try { child.stdin.end(); } catch {} });
-  child.stdin.write(JSON.stringify({ id, kind, to, who, via, room, peer, instructions, keyterms: keyterms || [], voice: process.env.MAZED_VOICE || 'sophie' }) + '\n');
+  child.stdin.write(JSON.stringify({ id, kind, to, who, via, room, peer, instructions, keyterms: keyterms || [], voice: 'sophie' }) + '\n');
   return { hangUp: () => child.kill('SIGTERM') };
 }
 
