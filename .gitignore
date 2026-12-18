@@ -1,0 +1,6 @@
+.env
+node_modules/
+lotse/data/sessions/
+lotse/data/memory/
+*.log
+*:Zone.Identifier

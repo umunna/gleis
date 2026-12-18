@@ -1,0 +1,18 @@
+{
+  "id": "demo-ber-ams-cancel",
+  "label": "Sample demo trip, not a live booking",
+  "traveller": "Anna",
+  "contact": "Sam",
+  "flight": {
+    "from": "BER",
+    "to": "AMS",
+    "fromCity": "Berlin",
+    "toCity": "Amsterdam",
+    "status": "cancelled",
+    "distanceKm": 577,
+    "noticeDays": 0,
+    "cause": "unknown",
+    "scheduledArr": "2026-12-18T10:15:00+01:00"
+  },
+  "needNightIfArrivalAfter": "22:00"
+}

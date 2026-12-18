@@ -1,3 +1,13 @@
+# Lotse
+
+Lotse takes a traveller's trip problem through to an outcome: a new route, the compensation owed with the claim prepared, a stay if needed, and the people waiting told.
+
+On-site credit setup: see `SETUP.md`. Until Grok, Grok Bot and Mazed keys are pasted into `.env`, run `npm run credits` and `npm run demo`. There is no phone UI until a design direction is approved.
+
+The older Delay Rescue prototype is still in this folder. Start it with `npm run delay-rescue`.
+
+---
+
 # Delay Rescue (mini version)
 
 An AI agent built on Grok. When a train is late it checks the train, finds new routes, checks lifts for step-free travellers, calculates the EU refund, prepares the claim, "calls" the traveller and texts the family. You can watch every step live.
