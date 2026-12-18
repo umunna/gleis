@@ -82,8 +82,6 @@ Nothing is bought or submitted. A message counts as delivered only when the call
 
 **For the stage:** in the app, open the person icon > **Show a live rescue**. Lotse finds a real long-distance train that is late or cancelled right now (it prefers one with a faster option) and runs the rescue on it. Open **Action log** on the watch card for the judges' screen: every step with its source and time, the disruption, the alternative, time saved, message and claim status.
 
-**Fallback:** `node tools/capture-replay.js` saves a real disrupted train as `fixtures/replay.json`. If live data fails on stage, Lotse replays it, labelled "Replay of real data, captured <time>" everywhere. Re-run it shortly before judging.
-
 Settings: `WATCH_THRESHOLD_MIN` (default 20), `WATCH_INTERVAL_SEC` (default 60), `TRAVELLER_PHONE`.
 
 ## Real phone calls with Mazed (your phone rings)

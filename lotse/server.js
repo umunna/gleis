@@ -98,7 +98,7 @@ const routes = [
     const b = await readBody(req, 2e4);
     const contact = b.contact && typeof b.contact === 'object' ? { name: String(b.contact.name || '').slice(0, 40), phone: String(b.contact.phone || '').slice(0, 20) } : null;
     const args = { train: b.train ? String(b.train).slice(0, 20) : null, from: String(b.from || '').slice(0, 80), to: String(b.to || '').slice(0, 80), time: b.time || null, contact, priceEur: num(b.price), name: b.name ? String(b.name).slice(0, 40) : null };
-    const r = b.demo === 'replay' ? await watch.startReplay(args) : b.demo ? await watch.startDemo(args) : await watch.start(args);
+    const r = b.demo ? await watch.startDemo(args) : await watch.start(args);
     return json(res, r.error ? 422 : 200, r);
   })],
   ['GET', /^\/watch\/(s[a-z0-9]+)$/, (req, res, url, m) => { const w = watch.getWatch(m[1]); return w ? json(res, 200, w) : json(res, 404, { error: 'Not watching that trip.' }); }],

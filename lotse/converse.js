@@ -153,12 +153,12 @@ function makeTools(ctx) {
       const r = demo ? await watch.startDemo(args) : await watch.start(args);
       if (r.error) { step('Couldn’t start watching', r.error); return { error: r.error }; }
       const w = r.watch;
-      const now = w.last || (w.replay ? watch.replayState() : null); // a replay's disruption arrives a moment later
+      const now = w.last;
       ctx.state.watch = { id: r.id, label: w.label, from: w.from, to: w.to };
       if (price_eur) ctx.state.fare = price_eur;
-      card({ type: 'watch', id: r.id, label: w.label, from: w.from, to: w.to, phase: w.phase, last: w.last, replay: w.replay ? w.capturedAt : null, demo: w.demo || null });
-      step(`Watching ${w.label}`, now ? (now.cancelled ? 'It’s cancelled.' : now.arrDelay >= 1 ? `${now.arrDelay} min late right now.` : 'On time right now.') : '', w.replay ? 'Replay of real data' : w.last?.live ? 'live' : 'timetable', !w.replay && !!w.last?.live);
-      ctx.watched = { watching: true, train: w.label, from: w.from, to: w.to, late_min: now?.arrDelay ?? null, cancelled: !!now?.cancelled, live: !!w.last?.live, calling_now: w.phase === 'calling' || w.phase === 'rescuing' || !!w.replay, replay: !!w.replay, ...(w.replay ? { note: `Replay of real data captured ${w.capturedAt}: say so. Lotse is calling the traveller in the app now.` } : {}) };
+      card({ type: 'watch', id: r.id, label: w.label, from: w.from, to: w.to, phase: w.phase, last: w.last, demo: w.demo || null });
+      step(`Watching ${w.label}`, now ? (now.cancelled ? 'It’s cancelled.' : now.arrDelay >= 1 ? `${now.arrDelay} min late right now.` : 'On time right now.') : '', w.last?.live ? 'live' : 'timetable', !!w.last?.live);
+      ctx.watched = { watching: true, train: w.label, from: w.from, to: w.to, late_min: now?.arrDelay ?? null, cancelled: !!now?.cancelled, live: !!w.last?.live, calling_now: w.phase === 'calling' || w.phase === 'rescuing' };
       return ctx.watched;
     },
 
@@ -450,7 +450,7 @@ async function watchTurn(ctx, T, c) {
   c.done = true;
   if (r.error) { c.done = false; c.asked = 'route'; return { reply: r.error, quick: [] }; }
   const who = ctx.state.contact?.name;
-  if (r.calling_now) return { reply: `${r.train} is already ${r.cancelled ? 'cancelled' : `${r.late_min} min late`}${r.replay ? ' in this replay' : ''}. I’m calling you now with what to do.`, quick: [] };
+  if (r.calling_now) return { reply: `${r.train} is already ${r.cancelled ? 'cancelled' : `${r.late_min} min late`}. I’m calling you now with what to do.`, quick: [] };
   return { reply: `I’m watching ${r.train} to ${r.to}. It’s ${r.late_min >= 1 ? `${r.late_min} min late` : 'on time'} right now${r.live ? ', on live data' : ', but there’s no live data for this train, only the timetable'}. If it runs ${watch.THRESHOLD}+ min late or is cancelled, I’ll call you here with a faster way${who ? ` and tell ${who}` : ''}.`, quick: who ? [] : ['Tell Sam, +49 151 0000 0000'] };
 }
 

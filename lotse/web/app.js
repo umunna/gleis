@@ -147,8 +147,7 @@ function watchInner(id, c) {
     stopped: 'Not watching any more.',
     gone: 'Not watching any more: the server restarted. Tell me the train again.',
   }[w.phase] || '';
-  const src = w.replay ? `<span class="replay-tag">Replay of real data, captured ${esc(new Date(w.replay).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))}</span>`
-    : s ? `<span class="checked">${s.live ? `Live from the operator · checked ${tm(s.checkedAt, 'Europe/Vienna')}` : 'Timetable only: no live data for this train'}</span>` : '';
+  const src = s ? `<span class="checked">${s.live ? `Live from the operator · checked ${tm(s.checkedAt, 'Europe/Vienna')}` : 'Timetable only: no live data for this train'}</span>` : '';
   return `<div class="row1"><h3>${w.phase === 'switched' ? 'Watching your new train' : `Watching ${esc(w.label || 'your train')}`}</h3>${pill}</div>
     ${s ? `<div class="route-line">${esc(s.from)} ${tm(s.schedDep, s.tz)} → ${esc(s.to)} ${s.arrDelay >= 1 && !s.cancelled ? `<span class="was">${tm(s.schedArr, s.tz)}</span> ${tm(s.arr, s.tz)}` : tm(s.schedArr, s.tz)}</div>` : `<div class="route-line">${esc(w.from || '')} → ${esc(w.to || '')}</div>`}
     ${s?.alert ? `<p class="fine">${esc(s.alert)}</p>` : ''}
@@ -171,7 +170,7 @@ function follow(id) {
   following[id] = es;
   const seen = () => state.seen?.[id] || '';
   const fresh = d => { if (d.at <= seen()) return false; state.seen = { ...(state.seen || {}), [id]: d.at }; save(); return true; };
-  es.addEventListener('watch', e => { const d = JSON.parse(e.data); watchSnap[id] = { ...(watchSnap[id] || {}), phase: d.phase, last: d.state, replay: d.replay }; refreshWatch(id); });
+  es.addEventListener('watch', e => { const d = JSON.parse(e.data); watchSnap[id] = { ...(watchSnap[id] || {}), phase: d.phase, last: d.state }; refreshWatch(id); });
   es.addEventListener('incoming', e => { const d = JSON.parse(e.data); lastIncoming[id] = d; watchSnap[id] = { ...(watchSnap[id] || {}), phase: 'calling' }; refreshWatch(id); if (fresh(d)) ring(id, d); });
   es.addEventListener('voice', e => { const d = JSON.parse(e.data); if (fresh(d)) callLine(id, d); });
   es.addEventListener('phonecall', e => {
@@ -338,7 +337,6 @@ function ring(id, d) {
     ${orbHTML('calling', 'min(48vw, 26vh, 220px)')}
     <h2 id="clt">Lotse is calling</h2>
     <p class="fine"><span class="glowtxt">About ${esc(label)}</span></p>
-    ${d.replay ? '<span class="replay-tag">Replay of real data</span>' : ''}
     <div class="answers"><button class="btn ghost" data-later>Later</button><button class="btn answer" data-answer>Answer</button></div>
   </div>`;
   wake(ov);
@@ -399,7 +397,6 @@ async function answerCall(id, d) {
   ov.innerHTML = `<div class="sheet center calling" role="dialog" aria-modal="true" aria-labelledby="clt">
     ${orbHTML('calling', 'min(34vw, 18vh, 150px)', '0:00')}
     <h2 id="clt">Lotse</h2>
-    ${d.replay ? '<span class="replay-tag">Replay of real data</span>' : ''}
     ${d.live ? '<p class="fine"><span class="glowtxt" data-livenote>Connecting you to Lotse…</span></p>' : ''}
     <ol class="thread" data-lines aria-live="polite"></ol>
     <div class="answers" data-opts hidden>${d.options.map(o => `<button class="btn${/^no/i.test(o) ? ' ghost' : ''}" data-opt="${esc(o)}">${esc(o)}</button>`).join('')}<button class="round ghost" data-voice aria-label="Answer by voice"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11.5" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg></button></div>
@@ -745,7 +742,7 @@ function resumeWatch() {
   if (!state.watch?.id) return;
   const id = state.watch.id;
   fetch(API + '/watch/' + id).then(r => (r.ok ? r.json() : null)).then(w => {
-    watchSnap[id] = w ? { label: w.label, from: w.from, to: w.to, phase: w.phase, last: w.last, replay: w.replay ? w.capturedAt : null, demo: w.demo || null } : { phase: 'gone' };
+    watchSnap[id] = w ? { label: w.label, from: w.from, to: w.to, phase: w.phase, last: w.last, demo: w.demo || null } : { phase: 'gone' };
     refreshWatch(id);
     if (w && !['stopped', 'arrived'].includes(w.phase)) follow(id);
   }).catch(() => {});

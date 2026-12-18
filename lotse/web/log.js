@@ -18,8 +18,7 @@ async function facts() {
   const r = await fetch(API + '/watch/' + id).catch(() => null);
   if (!r?.ok) { $('#facts').innerHTML = '<dt>Status</dt><dd>Not watching this trip (finished, or the server restarted).</dd>'; return; }
   const w = await r.json(), o = w.original || {}, s = w.last || {}, R = w.rescue;
-  if (w.replay) $('#banner').innerHTML = `<div class="banner">Replay of real data, captured ${esc(new Date(w.capturedAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Vienna' }))}. Same agent, same steps; the train data is from then.</div>`;
-  else if (w.demo) $('#banner').innerHTML = `<div class="banner">${esc(w.demo)}</div>`;
+  if (w.demo) $('#banner').innerHTML = `<div class="banner">${esc(w.demo)}</div>`;
   const phase = { watching: 'Watching', rescuing: 'Finding a way', calling: 'Waiting for the traveller’s answer', switched: 'Switched trains, still watching', kept: 'Stayed on, still watching', no_answer: 'No answer, nothing changed', arrived: 'Arrived', stopped: 'Stopped' }[w.phase] || w.phase;
   const items = [
     ['Train', `${esc(o.name || w.label)}<small>${esc(o.from)} ${tm(o.schedDep, o.tz)} → ${esc(o.to)} ${tm(o.schedArr, o.tz)} planned</small>`],

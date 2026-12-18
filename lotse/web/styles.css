@@ -223,7 +223,6 @@ dialog .row { display: flex; gap: 10px; } dialog .row .btn { flex: 1; }
 .done-list { list-style: none; margin: 0; padding: 0; width: 100%; text-align: left; }
 .done-list li { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid rgba(255, 255, 255, .14); }
 .done-list li:first-child { border-top: 0; }
-.replay-tag { background: var(--clay-deep); color: #fff; border-radius: 6px; padding: 3px 8px; font-size: .75rem; font-weight: 700; }
 .route-line .was { text-decoration: line-through; opacity: .5; font-weight: 600; }
 .watch .actions .btn { min-height: 44px; }
 

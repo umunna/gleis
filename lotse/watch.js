@@ -5,7 +5,6 @@
 //
 // Honesty rules, enforced here:
 // - Every status says where it came from and when it was checked. No live data: "stale", never "live".
-// - A replay of captured data says so in every event, with the capture time.
 // - Nothing is bought or submitted. A message is "delivered" only when the call service says so.
 const fs = require('fs');
 const path = require('path');
@@ -21,7 +20,6 @@ const phone = require('./phone');
 const TX = 'https://api.transitous.org/api/v1';
 const UA = { 'User-Agent': 'Lotse/0.3 (hackathon demo)' };
 const SOURCE = 'Transitous (operator real-time feeds)';
-const REPLAY_FILE = process.env.LOTSE_REPLAY_FILE || path.join(__dirname, 'fixtures', 'replay.json');
 const THRESHOLD = Number(process.env.WATCH_THRESHOLD_MIN || 20); // minutes late before Lotse acts
 const EVERY = Math.max(20, Number(process.env.WATCH_INTERVAL_SEC || 60)) * 1000;
 const watches = new Map();
@@ -123,20 +121,19 @@ async function journeyState(w) {
 
 // ---------- Watch life cycle ----------
 function pub(w) {
-  const { timer, answerTimer, call, replayData, legs, ...rest } = w;
+  const { timer, answerTimer, call, legs, ...rest } = w;
   return { ...rest, legs: legs.map(l => ({ name: l.name, tripId: l.tripId })) };
 }
-function emit(w, type, data) { return events.emit(w.id, type, { replay: w.replay ? w.capturedAt : null, ...data }); }
+function emit(w, type, data) { return events.emit(w.id, type, data); }
 function step(w, label, detail, source, live) { w.log.push({ at: new Date().toISOString(), label, detail: detail || '' }); return emit(w, 'step', { label, detail: detail || '', source: source || '', live: !!live }); }
-function srcLabel(w, s) { return w.replay ? `Replay of real data, captured ${new Date(w.capturedAt).toLocaleString('en-GB', { timeZone: 'Europe/Vienna', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : s.live ? `${SOURCE}, live, checked ${hm(s.checkedAt, 'Europe/Vienna')}` : `${SOURCE}, timetable only: no live data for this train`; }
+function srcLabel(w, s) { return s.live ? `${SOURCE}, live, checked ${hm(s.checkedAt, 'Europe/Vienna')}` : `${SOURCE}, timetable only: no live data for this train`; }
 
 async function start({ train, from, to, time, contact, priceEur, name, demo }) {
   if (!from || !to) return { error: 'I need the station you leave from and where you’re going.' };
-  if (isReplayTrain(train, from, to)) return startReplay({ contact, priceEur }); // the demo ticket: its real data, replayed and labelled
   const found = await findTrain({ train, from, to, time }).catch(e => ({ error: 'Live train data unavailable: ' + e.message }));
   if (found.error) return found;
   const w = {
-    id: newId(), created: new Date().toISOString(), replay: false, capturedAt: null,
+    id: newId(), created: new Date().toISOString(),
     label: train ? String(train).toUpperCase().replace(/\s+/g, ' ') : null, from: found.from.name, to: found.to.name,
     legs: found.legs, original: null, plannedArr: null, phase: 'watching', checks: 0, last: null,
     contact: contact?.name ? { name: String(contact.name).slice(0, 40), phone: contact.phone || null } : null,
@@ -168,7 +165,7 @@ async function startDemo({ contact, priceEur } = {}) {
     if (w && w.phase !== 'watching') return r; // the rescue started: Lotse is calling
     if (w) { clearInterval(w.timer); watches.delete(w.id); } // caught up on the way: try the next one
   }
-  return startReplay({ contact, priceEur });
+  return { error: 'No long-distance train is late enough right now to show a rescue. Tell me your own train, or try again in a few minutes.' };
 }
 
 // Looks across big stations for a long-distance train that is 20+ minutes late or cancelled.
@@ -202,41 +199,11 @@ async function findLateTrains() {
   return [...scored.filter(x => x.faster), ...scored.filter(x => !x.faster)].map(x => x.c);
 }
 
-// The saved train's real state, for saying what happened before the replay plays it.
-function replayState() { try { return JSON.parse(fs.readFileSync(REPLAY_FILE, 'utf8')).state; } catch { return null; } }
-
-// The demo ticket is the saved train (fixtures/replay.json): same train number, same two cities.
-function isReplayTrain(train, from, to) {
-  if (!train || !fs.existsSync(REPLAY_FILE)) return false;
-  const s = JSON.parse(fs.readFileSync(REPLAY_FILE, 'utf8')).state;
-  const norm = x => String(x || '').toLowerCase().replace(/\s+/g, '');
-  const city = x => String(x || '').toLowerCase().split(/[\s(,]/)[0].replace('cologne', 'köln');
-  return norm(train) === norm(s.name) && city(from) === city(s.from) && city(to) === city(s.to);
-}
-
-// The labelled fallback: real data captured earlier, replayed through the same rescue.
-async function startReplay({ contact, priceEur } = {}) {
-  if (!fs.existsSync(REPLAY_FILE)) return { error: 'No live disrupted train right now and no replay saved. Run: node tools/capture-replay.js' };
-  const R = JSON.parse(fs.readFileSync(REPLAY_FILE, 'utf8'));
-  const s = R.state;
-  const w = {
-    id: newId(), created: new Date().toISOString(), replay: true, capturedAt: R.capturedAt,
-    label: s.name, from: s.from, to: s.to, legs: R.legs, original: { name: s.name, schedArr: s.schedArr, schedDep: s.schedDep, to: s.to, from: s.from, tz: s.tz },
-    plannedArr: s.schedArr, phase: 'watching', checks: 0, last: null,
-    contact: contact?.name ? { name: String(contact.name).slice(0, 40), phone: contact.phone || null } : null,
-    priceEur: Number(priceEur) > 0 ? Number(priceEur) : null, rescue: null, message: null, claim: null, outcome: null, log: [], replayData: R,
-  };
-  watches.set(w.id, w);
-  step(w, `Watching ${s.name}`, `${s.from} ${hm(s.schedDep, s.tz)} → ${s.to} ${hm(s.schedArr, s.tz)}`, srcLabel(w, s));
-  setTimeout(() => check(w, { ...s, checkedAt: R.capturedAt }).catch(() => {}), 2500);
-  return { id: w.id, watch: pub(w) };
-}
-
 async function check(w, given) {
   if (['stopped', 'arrived'].includes(w.phase)) return;
   const s = given || await journeyState(w);
   w.checks++; w.last = s;
-  emit(w, 'watch', { phase: w.phase, state: s, source: srcLabel(w, s), live: !w.replay && s.live });
+  emit(w, 'watch', { phase: w.phase, state: s, source: srcLabel(w, s), live: s.live });
   if (s.arrived && ['switched', 'kept', 'watching', 'no_answer'].includes(w.phase)) return arrived(w, s);
   const bad = s.cancelled || s.missed || s.arrDelay >= THRESHOLD;
   if (bad && ['watching'].includes(w.phase)) return rescue(w, s);
@@ -247,12 +214,11 @@ async function check(w, given) {
 async function rescue(w, s) {
   w.phase = 'rescuing';
   const what = s.cancelled ? `${s.name} is cancelled` : s.missed ? `You’ll miss your change at ${s.missed.at}` : `${s.name} is now expected ${lateText(s.arrDelay)} late at ${s.to}`;
-  step(w, what, `${s.alert ? s.alert + ' · ' : ''}${s.cancelled ? `Was due at ${s.to} at ${hm(s.schedArr, s.tz)}` : `Expected at ${hm(s.arr, s.tz)} instead of ${hm(s.schedArr, s.tz)}`}. Train ${s.parts.map(p => p.tripId).join(', ')}.`, srcLabel(w, s), !w.replay && s.live);
+  step(w, what, `${s.alert ? s.alert + ' · ' : ''}${s.cancelled ? `Was due at ${s.to} at ${hm(s.schedArr, s.tz)}` : `Expected at ${hm(s.arr, s.tz)} instead of ${hm(s.schedArr, s.tz)}`}. Train ${s.parts.map(p => p.tripId).join(', ')}.`, srcLabel(w, s), s.live);
 
   // where to search from: the station if still there, otherwise the next stop on the train
   let alts = [];
-  if (w.replay) alts = w.replayData.alternatives || [];
-  else {
+  {
     const p0 = s.parts[0];
     const fromLL = !p0.departed ? w.legs[0].fromLL : p0.next ? { lat: p0.next.lat, lon: p0.next.lon } : null;
     const after = !p0.departed ? new Date().toISOString() : p0.next ? (p0.next.arrival || p0.next.departure) : null;
@@ -328,7 +294,7 @@ function ringTraveller(w, s, lines, live) {
 
 function facts(w) {
   const r = w.rescue, s = r.state;
-  return { train: s.name, from: s.from, to: s.to, planned_arrival: hm(s.schedArr, s.tz), late_min: r.keepDelay, cancelled: r.cancelled, expected_arrival: s.cancelled ? null : hm(s.arr, s.tz), data: w.replay ? 'a replay of real data captured earlier' : s.live ? `live operator data, checked ${hm(s.checkedAt, 'Europe/Vienna')}` : 'timetable only', faster_train: r.best && { name: r.best.name, from: r.best.from, departs: r.best.departure, arrives: r.best.arrival, changes: r.best.transfers, minutes_sooner: r.saved }, owed_if_stay: r.keep && (r.keep.needsPrice ? 'need the fare to say' : r.keep.owedEur ? euro(r.keep.owedEur) : 'nothing (under 60 minutes late)'), owed_if_switch: r.switch && (r.switch.needsPrice ? 'need the fare to say' : r.switch.owedEur ? euro(r.switch.owedEur) : 'nothing (under 60 minutes late at the destination)'), ticket: r.valid, contact_to_tell: w.contact?.name || null };
+  return { train: s.name, from: s.from, to: s.to, planned_arrival: hm(s.schedArr, s.tz), late_min: r.keepDelay, cancelled: r.cancelled, expected_arrival: s.cancelled ? null : hm(s.arr, s.tz), data: s.live ? `live operator data, checked ${hm(s.checkedAt, 'Europe/Vienna')}` : 'timetable only', faster_train: r.best && { name: r.best.name, from: r.best.from, departs: r.best.departure, arrives: r.best.arrival, changes: r.best.transfers, minutes_sooner: r.saved }, owed_if_stay: r.keep && (r.keep.needsPrice ? 'need the fare to say' : r.keep.owedEur ? euro(r.keep.owedEur) : 'nothing (under 60 minutes late)'), owed_if_switch: r.switch && (r.switch.needsPrice ? 'need the fare to say' : r.switch.owedEur ? euro(r.switch.owedEur) : 'nothing (under 60 minutes late at the destination)'), ticket: r.valid, contact_to_tell: w.contact?.name || null };
 }
 
 function travellerInstructions(w, lines, live) {
@@ -357,7 +323,7 @@ function script(w, s) {
   const r = w.rescue, b = r.best, who = w.contact?.name;
   const L = ['Hi, it’s Lotse, your AI travel assistant. This call isn’t recorded.'];
   L.push(s.cancelled ? `Your ${s.name} to ${s.to} has been cancelled.` : s.missed ? `Your ${s.parts[0].name} is late, so you’ll miss your change at ${s.missed.at}.` : `Your ${s.name} to ${s.to} is now expected ${lateText(s.arrDelay)} late, at ${hm(s.arr, s.tz)}.`);
-  L.push(w.replay ? 'This is a replay of real data captured earlier.' : s.live ? `That’s live data from the operator, checked at ${hm(s.checkedAt, 'Europe/Vienna')}.` : 'That comes from the timetable, not live data.');
+  L.push(s.live ? `That’s live data from the operator, checked at ${hm(s.checkedAt, 'Europe/Vienna')}.` : 'That comes from the timetable, not live data.');
   if (b) {
     L.push(`The ${b.departure} ${b.name} from ${b.from} gets you there at ${b.arrival}${r.saved ? `, ${r.saved} minutes sooner` : ''}${b.transfers ? `, with ${b.transfers} change${b.transfers > 1 ? 's' : ''}` : ''}.`);
     L.push(`Shall I switch your plan${who ? ` and tell ${who}` : ''}?`);
@@ -505,7 +471,7 @@ function cards(w) {
 
 function stop(id) { const w = watches.get(id); if (!w) return { error: 'Not watching.' }; clearInterval(w.timer); clearTimeout(w.answerTimer); w.phase = 'stopped'; step(w, 'Stopped watching', 'You asked me to.'); emit(w, 'done', { phase: 'stopped' }); return { ok: true }; }
 const getWatch = id => { const w = watches.get(id); return w ? pub(w) : null; };
-async function checkNow(id) { const w = watches.get(id); if (!w) return { error: 'Not watching.' }; if (w.replay) return { ok: true, watch: pub(w) }; await check(w); return { ok: true, watch: pub(w) }; }
+async function checkNow(id) { const w = watches.get(id); if (!w) return { error: 'Not watching.' }; await check(w); return { ok: true, watch: pub(w) }; }
 
 // A call-service update for a watch: the traveller's words decide, the contact's call confirms delivery.
 // The browser's ticket into the live call room (only while Lotse is calling).
@@ -515,4 +481,4 @@ async function liveJoin(id) {
   return phone.joinToken(w.liveRoom, 'traveller');
 }
 
-module.exports = { replayState, liveJoin, start, startDemo, startReplay, answer, stop, getWatch, checkNow, findLateTrain, findTrain, journeyState, THRESHOLD };
+module.exports = { liveJoin, start, startDemo, answer, stop, getWatch, checkNow, findLateTrain, findTrain, journeyState, THRESHOLD };
