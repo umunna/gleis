@@ -1,6 +1,6 @@
 // Lotse service worker: the app shell opens instantly and offline. The agent always goes to
 // the network; nothing the traveller says is cached here.
-const SHELL = 'lotse-shell-v3';
+const SHELL = 'lotse-shell-v4';
 const FILES = ['/', '/index.html', '/styles.css', '/app.js', '/heatwave.js', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/apple-touch-icon.png', '/favicon.ico'];
 
 self.addEventListener('install', e => {

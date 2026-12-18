@@ -1,0 +1,236 @@
+{
+ "capturedAt": "2026-12-18T11:55:18.748Z",
+ "source": "Transitous (operator real-time feeds)",
+ "legs": [
+  {
+   "tripId": "20261218_09:53_de-DELFI_3522535779",
+   "name": "ICE 2311",
+   "fromLL": {
+    "lat": 53.552383,
+    "lon": 10.007493
+   },
+   "toLL": {
+    "lat": 50.943134,
+    "lon": 6.95809
+   }
+  }
+ ],
+ "state": {
+  "checkedAt": "2026-12-18T11:55:18.540Z",
+  "parts": [
+   {
+    "tripId": "20261218_09:53_de-DELFI_3522535779",
+    "name": "ICE 2311",
+    "operator": "DB Fernverkehr AG",
+    "from": "Hamburg Hbf",
+    "to": "Köln Hbf",
+    "tz": "Europe/Berlin",
+    "schedDep": "2026-12-18T12:16:00Z",
+    "dep": "2026-12-18T12:16:00Z",
+    "schedArr": "2026-12-18T16:14:00Z",
+    "arr": "2026-12-18T16:14:00Z",
+    "depDelay": 0,
+    "arrDelay": 0,
+    "cancelled": true,
+    "live": true,
+    "departed": false,
+    "next": {
+     "name": "Osnabrück Hbf",
+     "stopId": "de-DELFI_de:03404:71612",
+     "importance": 0.005102390889078379,
+     "lat": 52.272850000000005,
+     "lon": 8.061781,
+     "level": 1,
+     "tz": "Europe/Berlin",
+     "arrival": "2026-12-18T14:01:00Z",
+     "departure": "2026-12-18T14:04:00Z",
+     "scheduledArrival": "2026-12-18T14:01:00Z",
+     "scheduledDeparture": "2026-12-18T14:04:00Z",
+     "track": "2",
+     "vertexType": "TRANSIT",
+     "pickupType": "NOT_ALLOWED",
+     "dropoffType": "NOT_ALLOWED",
+     "cancelled": true,
+     "arrivalTimestampReason": "PREDICTED",
+     "departureTimestampReason": "PREDICTED",
+     "modes": [
+      "HIGHSPEED_RAIL",
+      "LONG_DISTANCE",
+      "COACH",
+      "REGIONAL_RAIL",
+      "BUS"
+     ]
+    },
+    "alert": null,
+    "reaches": true
+   }
+  ],
+  "name": "ICE 2311",
+  "from": "Hamburg Hbf",
+  "to": "Köln Hbf",
+  "tz": "Europe/Berlin",
+  "dep": "2026-12-18T12:16:00Z",
+  "schedDep": "2026-12-18T12:16:00Z",
+  "arr": "2026-12-18T16:14:00Z",
+  "schedArr": "2026-12-18T16:14:00Z",
+  "arrDelay": 0,
+  "cancelled": true,
+  "missed": null,
+  "live": true,
+  "departed": false,
+  "arrived": false,
+  "alert": null
+ },
+ "alternatives": [
+  {
+   "id": "A",
+   "name": "ICE 589",
+   "from": "Hamburg Hbf",
+   "to": "Köln Hbf",
+   "departure": "13:05",
+   "arrival": "17:14",
+   "departureIso": "2026-12-18T12:05:00Z",
+   "arrivalIso": "2026-12-18T16:14:00Z",
+   "transfers": 1,
+   "durationMin": 253,
+   "source": "live",
+   "rides": [
+    {
+     "tripId": "20261218_12:53_de-DELFI_3522533885",
+     "name": "ICE 589",
+     "from": "Hamburg Hbf",
+     "to": "Hannover Hauptbahnhof",
+     "fromLL": {
+      "lat": 53.552734,
+      "lon": 10.006909
+     },
+     "toLL": {
+      "lat": 52.376762,
+      "lon": 9.741020999999996
+     },
+     "tz": "Europe/Berlin"
+    },
+    {
+     "tripId": "20261218_11:27_de-DELFI_3522532479",
+     "name": "ICE 558",
+     "from": "Hannover Hauptbahnhof",
+     "to": "Köln Hbf",
+     "fromLL": {
+      "lat": 52.376762,
+      "lon": 9.741020999999996
+     },
+     "toLL": {
+      "lat": 50.94303,
+      "lon": 6.958729000000001
+     },
+     "tz": "Europe/Berlin"
+    }
+   ]
+  },
+  {
+   "id": "B",
+   "name": "ICE 929",
+   "from": "Hamburg Hbf",
+   "to": "Köln Hbf",
+   "departure": "14:09",
+   "arrival": "17:49",
+   "departureIso": "2026-12-18T13:09:00Z",
+   "arrivalIso": "2026-12-18T16:49:00Z",
+   "transfers": 0,
+   "durationMin": 224,
+   "source": "timetable",
+   "rides": [
+    {
+     "tripId": "20261218_13:54_de-DELFI_3522528964",
+     "name": "ICE 929",
+     "from": "Hamburg Hbf",
+     "to": "Köln Hbf",
+     "fromLL": {
+      "lat": 53.552734,
+      "lon": 10.006909
+     },
+     "toLL": {
+      "lat": 50.94303,
+      "lon": 6.958729000000001
+     },
+     "tz": "Europe/Berlin"
+    }
+   ]
+  },
+  {
+   "id": "C",
+   "name": "ICE 203",
+   "from": "Hamburg Hbf",
+   "to": "Köln Hbf",
+   "departure": "14:45",
+   "arrival": "18:49",
+   "departureIso": "2026-12-18T13:45:00Z",
+   "arrivalIso": "2026-12-18T17:49:00Z",
+   "transfers": 0,
+   "durationMin": 248,
+   "source": "timetable",
+   "rides": [
+    {
+     "tripId": "20261218_14:25_de-DELFI_3522538782",
+     "name": "ICE 203",
+     "from": "Hamburg Hbf",
+     "to": "Köln Hbf",
+     "fromLL": {
+      "lat": 53.552734,
+      "lon": 10.006909
+     },
+     "toLL": {
+      "lat": 50.94303,
+      "lon": 6.958729000000001
+     },
+     "tz": "Europe/Berlin"
+    }
+   ]
+  },
+  {
+   "id": "D",
+   "name": "ICE 203",
+   "from": "Hamburg Hbf",
+   "to": "Köln Hbf",
+   "departure": "14:45",
+   "arrival": "18:47",
+   "departureIso": "2026-12-18T13:45:00Z",
+   "arrivalIso": "2026-12-18T17:47:00Z",
+   "transfers": 1,
+   "durationMin": 246,
+   "source": "timetable",
+   "rides": [
+    {
+     "tripId": "20261218_14:25_de-DELFI_3522538782",
+     "name": "ICE 203",
+     "from": "Hamburg Hbf",
+     "to": "Dortmund Hbf",
+     "fromLL": {
+      "lat": 53.552734,
+      "lon": 10.006909
+     },
+     "toLL": {
+      "lat": 51.51787999999999,
+      "lon": 7.458721000000001
+     },
+     "tz": "Europe/Berlin"
+    },
+    {
+     "tripId": "20261218_15:40_de-DELFI_3522540564",
+     "name": "IC 2440",
+     "from": "Dortmund Hbf",
+     "to": "Köln Hbf",
+     "fromLL": {
+      "lat": 51.517779999999995,
+      "lon": 7.458757
+     },
+     "toLL": {
+      "lat": 50.94303,
+      "lon": 6.958729000000001
+     },
+     "tz": "Europe/Berlin"
+    }
+   ]
+  }
+ ]
+}

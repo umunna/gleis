@@ -8,6 +8,7 @@ const { present } = require('./env');
 const rules = require('./rules');
 const lookups = require('./lookups');
 const events = require('./events');
+const watch = require('./watch');
 
 const RULEBOOK = fs.readFileSync(path.join(__dirname, 'prompts', 'rules.md'), 'utf8');
 
@@ -145,6 +146,19 @@ function makeTools(ctx) {
       return { ok: true, prepared: true, submitted: false };
     },
 
+    async watch_train({ train, from, to, time, price_eur, demo }) {
+      step(demo ? 'Looking for a real late train to show you' : `Finding ${train || 'your train'}`, demo ? 'On live data, across big German and Dutch stations' : `${from || '?'} to ${to || '?'}${time ? `, ${time}` : ''}`);
+      const args = { train, from, to, time, contact: ctx.state.contact, priceEur: price_eur ?? ctx.state.fare, name: ctx.state.name };
+      const r = demo ? await watch.startDemo(args) : await watch.start(args);
+      if (r.error) { step('Couldn’t start watching', r.error); return { error: r.error }; }
+      const w = r.watch;
+      ctx.state.watch = { id: r.id, label: w.label, from: w.from, to: w.to };
+      if (price_eur) ctx.state.fare = price_eur;
+      card({ type: 'watch', id: r.id, label: w.label, from: w.from, to: w.to, phase: w.phase, last: w.last, replay: w.replay ? w.capturedAt : null, demo: w.demo || null });
+      step(`Watching ${w.label}`, w.last ? (w.last.cancelled ? 'It’s cancelled.' : w.last.arrDelay >= 1 ? `${w.last.arrDelay} min late right now.` : 'On time right now.') : '', w.replay ? 'Replay of real data' : w.last?.live ? 'live' : 'timetable', !w.replay && !!w.last?.live);
+      return { watching: true, train: w.label, from: w.from, to: w.to, late_min: w.last?.arrDelay ?? null, cancelled: !!w.last?.cancelled, live: !!w.last?.live, calling_now: w.phase === 'calling' || w.phase === 'rescuing', replay: !!w.replay };
+    },
+
     async offer_call({ message }) {
       const c = ctx.state.contact;
       if (!c?.name) return { needs_contact: true, note: 'Ask who to tell (name and phone), then call remember.' };
@@ -168,6 +182,7 @@ const TOOL_DEFS = [
   ['bag_deadline', 'Deadline and steps for a delayed or damaged checked bag (Montreal Convention).', { kind: { type: 'string', enum: ['delayed', 'damaged'] }, date: { type: 'string', description: 'YYYY-MM-DD the bag reached them, or today' } }],
   ['flight_status', 'Live status of a flight by number and date, if switched on.', { number: { type: 'string' }, date: { type: 'string' } }, ['number']],
   ['prepare_claim', 'Write the claim from the last rights result. Never sends it.', { addressee: { type: 'string' } }],
+  ['watch_train', 'Watch the traveller’s train on live operator data. If it runs 20+ min late, is cancelled or a connection breaks, Lotse finds a faster way and calls the traveller in the app to ask. Give the train number (e.g. ICE 126) with from and to, or from, to and departure time. demo=true picks a real train that is late right now, for showing the rescue.', { train: { type: 'string' }, from: { type: 'string' }, to: { type: 'string' }, time: { type: 'string', description: 'HH:MM departure, local' }, price_eur: { type: 'number' }, demo: { type: 'boolean' } }],
   ['offer_call', 'Offer to call the saved contact with this message. Shows a Call button; the traveller must tap it.', { message: { type: 'string' } }, ['message']],
 ].map(([name, description, properties, required = []]) => ({ type: 'function', function: { name, description, parameters: { type: 'object', properties, required } } }));
 
@@ -176,6 +191,7 @@ You are talking with the traveller in the Lotse app, by voice or text. They desc
 - Work out the facts from what they say and from earlier messages. Never ask for something they already told you.
 - Use tools for anything factual: trains, places to sleep, rights and money, the claim, the call.
 - If one fact you need is missing, ask ONE short question and stop. Offer 2 to 4 quick answers when they fit.
+- When the traveller tells you a train they're on or about to take, start watch_train straight away: that is how you catch problems before they notice. If it's already late, the rescue call starts on its own; say so briefly.
 - When something has gone wrong, carry it through: alternatives, what's owed, a bed if needed, the claim, then offer to tell their contact (ask who if you don't know).
 - The app shows your tool results as cards. Don't repeat card details; say what to do next in 1 to 3 short sentences.
 - Reply with JSON only: {"reply":"...","quick":["optional short answers"]}`;
@@ -249,6 +265,12 @@ function readFacts(text, asked) {
     const fr = t.match(new RegExp(`\\bfrom\\s+([A-ZÀ-Ý][a-zà-ÿ'.-]+(?:\\s[A-ZÀ-Ý][a-zà-ÿ'.-]+)*)${STOP}`));
     if (fr) f.from = fr[1].trim();
   }
+  const tn = t.match(/\b(ICE|ECE|EC|IC|RJX|RJ|NJ|EN|TGV|THA|EST|FLX|IR|RE|RB)\s?(\d{1,5})\b/i);
+  if (tn) { f.trainNo = `${tn[1].toUpperCase()} ${tn[2]}`; f.mode = 'train'; }
+  const clock = t.match(/\b([01]?\d|2[0-3])[:.h]([0-5]\d)\b/);
+  if (clock) f.time = `${clock[1].padStart(2, '0')}:${clock[2]}`;
+  if (/\b(watch|keep an eye|monitor|track|follow)\b|\bi'?m (?:on|taking|catching|in)\b|\bi(?:'ll| will)? take\b|\bmy train leaves\b/.test(low)) f.watch = true;
+  if (/\bdemo\b|show me a rescue|real late train|watch a late train|late train for me/.test(low)) f.demo = true;
   if (/cancel/.test(low)) f.cancelled = true;
   let mins = null;
   const h = low.match(/(\d+(?:[.,]\d+)?|a|an|one|two|three|four|five|six|seven|eight|nine|ten|twelve|half)\s*(?:and a half\s*)?(?:h|hr|hrs|hours?|stunden?)\b/);
@@ -291,6 +313,21 @@ async function offlineTurn(ctx, text) {
 
   // contact details can arrive at any time
   if (f.contactName || f.contactPhone) await T.remember({ contact_name: f.contactName, contact_phone: f.contactPhone });
+
+  // a train to watch (or the stage demo): live data finds the facts, so ask for nothing else
+  if (f.demo) S.case = { mode: 'watch', demo: true };
+  else if ((f.watch && (f.trainNo || f.time || !/late|delay|cancel|missed|stuck/i.test(text))) || (f.trainNo && (f.from || f.to || c0.mode !== 'watch'))) S.case = { mode: 'watch', trainNo: f.trainNo || null, time: f.time || null };
+  if (S.case?.mode === 'watch' && S.case !== c0) {
+    const c = S.case;
+    for (const k of ['from', 'to', 'priceEur']) if (f[k] !== undefined) c[k] = f[k];
+    return watchTurn(ctx, T, c);
+  }
+  if (c0.mode === 'watch' && !c0.done) {
+    const c = S.case = { ...c0, asked: null };
+    if (c0.asked === 'route' && f.place) { if (!c.from) c.from = f.place; else c.to = f.place; }
+    for (const k of ['from', 'to', 'trainNo', 'time', 'priceEur']) if (f[k] !== undefined) c[k] = f[k];
+    if (c.from || c.to || c.trainNo || c.time) return watchTurn(ctx, T, c);
+  }
 
   // a new problem starts a new case
   const problem = f.mode && f.mode !== 'stay' && (f.mode === 'bag' || f.cancelled || f.delayMin != null || /late|delay|cancel|missed|lost|stuck|strike|stranded|overbook|denied/i.test(text));
@@ -365,6 +402,17 @@ async function offlineTurn(ctx, text) {
     return { reply: 'Here are the closest places to sleep. Prices and free rooms aren’t on the map, so call them. Tap Call.', quick: ['Write to my booking site'] };
   }
   return general(ctx, T, text, f);
+}
+
+async function watchTurn(ctx, T, c) {
+  if (!c.demo && (!c.from || !c.to)) { c.asked = 'route'; return { reply: `Which station do you leave from, and where are you going?`, quick: ['Köln to Amsterdam', 'Berlin to Hamburg', 'Frankfurt to Munich'] }; }
+  if (!c.demo && !c.trainNo && !c.time) { c.asked = 'time'; return { reply: 'Which train is it? The number on your ticket, or when it leaves.', quick: ['ICE 126', '14:08'] }; }
+  const r = await T.watch_train({ train: c.trainNo, from: c.from, to: c.to, time: c.time, price_eur: c.priceEur, demo: !!c.demo });
+  c.done = true;
+  if (r.error) { c.done = false; c.asked = 'route'; return { reply: r.error, quick: [] }; }
+  const who = ctx.state.contact?.name;
+  if (r.calling_now) return { reply: `${r.train} is already ${r.cancelled ? 'cancelled' : `${r.late_min} min late`}${r.replay ? ' in this replay' : ''}. I’m calling you now with what to do.`, quick: [] };
+  return { reply: `I’m watching ${r.train} to ${r.to}. It’s ${r.late_min >= 1 ? `${r.late_min} min late` : 'on time'} right now${r.live ? ', on live data' : ', but there’s no live data for this train, only the timetable'}. If it runs ${watch.THRESHOLD}+ min late or is cancelled, I’ll call you here with a faster way${who ? ` and tell ${who}` : ''}.`, quick: who ? [] : ['Tell Sam, +49 151 0000 0000'] };
 }
 
 function bookingLetter(ctx, c) {

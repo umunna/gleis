@@ -41,6 +41,10 @@
     <ol class="thread" id="thread" aria-live="polite" aria-label="Conversation"></ol>
   </main>
   <form class="composer" id="composer" autocomplete="off">
+    <button type="button" class="round ghost" id="attachBtn" aria-label="Add a photo of your ticket" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8.5A2.5 2.5 0 0 1 6.5 6H8l1.5-2h5L16 6h1.5A2.5 2.5 0 0 1 20 8.5v8a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5z"/><circle cx="12" cy="12.5" r="3.5"/></svg>
+    </button>
+    <input type="file" id="fileIn" accept="image/*" hidden>
     <label class="skip" for="input">Message Lotse</label>
     <textarea id="input" rows="1" placeholder="Tell me what’s happening" enterkeyhint="send"></textarea>
     <button type="button" class="round ink" id="micBtn" aria-label="Talk to Lotse">
@@ -51,6 +55,7 @@
     </button>
   </form>
 </div>
+<div id="call" class="overlay call" hidden></div>
 <div id="sheet" class="overlay" hidden></div>
 <dialog id="keyDialog">
   <form method="dialog">

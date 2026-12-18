@@ -54,4 +54,29 @@ async function callContact({ contact, message, confirmed, sessionId }) {
   }
 }
 
-module.exports = { callContact, mode, opening };
+// The rescue call to the traveller themself (TRAVELLER_PHONE): Lotse explains the disruption and
+// asks. Their spoken answer comes back on the call webhook and decides what happens next.
+async function callTraveller({ script, sessionId }) {
+  if (mode() === 'simulated') return { status: 'simulated', simulated: true };
+  const to = process.env.TRAVELLER_PHONE;
+  if (!to) return { status: 'failed', simulated: false, error: 'Set TRAVELLER_PHONE: the presenter’s phone.' };
+  const header = process.env.MAZED_AUTH_HEADER || 'Authorization';
+  const value = header.toLowerCase() === 'authorization' ? 'Bearer ' + process.env.MAZED_API_KEY : process.env.MAZED_API_KEY;
+  const base = (process.env.PUBLIC_URL || '').replace(/\/$/, '');
+  const callbackUrl = base ? `${base}/hooks/call/${sessionId}?key=${encodeURIComponent(process.env.LOTSE_HOOK_SECRET || '')}` : null;
+  try {
+    const r = await fetch(process.env.MAZED_API_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', [header]: value },
+      body: JSON.stringify(body({ to, from: process.env.MAZED_FROM_NUMBER, script, sessionId, callbackUrl })),
+      signal: AbortSignal.timeout(15000),
+    });
+    const reply = await r.json().catch(() => ({}));
+    if (!r.ok) return { status: 'failed', simulated: false, error: 'Call service HTTP ' + r.status, reply };
+    return { status: 'placed', simulated: false, reply };
+  } catch (e) {
+    return { status: 'failed', simulated: false, error: String(e.message || e) };
+  }
+}
+
+module.exports = { callContact, callTraveller, mode, opening };

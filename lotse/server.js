@@ -16,6 +16,7 @@ const lookups = require('./lookups');
 const guide = require('./guide');
 const converse = require('./converse');
 const stt = require('./voice-stt');
+const watch = require('./watch');
 
 const port = Number(process.env.PORT || 3000);
 const WEB = path.join(__dirname, 'web');
@@ -140,6 +141,19 @@ const routes = [
     return json(res, 202, { id });
   })],
 
+  // Watching a train: start, read, answer the rescue call, check now, stop.
+  ['POST', /^\/watch$/, guarded(async (req, res) => {
+    const b = await readBody(req, 2e4);
+    const contact = b.contact && typeof b.contact === 'object' ? { name: String(b.contact.name || '').slice(0, 40), phone: String(b.contact.phone || '').slice(0, 20) } : null;
+    const args = { train: b.train ? String(b.train).slice(0, 20) : null, from: String(b.from || '').slice(0, 80), to: String(b.to || '').slice(0, 80), time: b.time || null, contact, priceEur: num(b.price), name: b.name ? String(b.name).slice(0, 40) : null };
+    const r = b.demo === 'replay' ? await watch.startReplay(args) : b.demo ? await watch.startDemo(args) : await watch.start(args);
+    return json(res, r.error ? 422 : 200, r);
+  })],
+  ['GET', /^\/watch\/(s[a-z0-9]+)$/, (req, res, url, m) => { const w = watch.getWatch(m[1]); return w ? json(res, 200, w) : json(res, 404, { error: 'Not watching that trip.' }); }],
+  ['POST', /^\/watch\/(s[a-z0-9]+)\/answer$/, guarded(async (req, res, url, m) => { const b = await readBody(req, 2e4); return json(res, 200, await watch.answer(m[1], b.text)); })],
+  ['POST', /^\/watch\/(s[a-z0-9]+)\/check$/, guarded(async (req, res, url, m) => json(res, 200, await watch.checkNow(m[1])))],
+  ['POST', /^\/watch\/(s[a-z0-9]+)\/stop$/, guarded(async (req, res, url, m) => json(res, 200, watch.stop(m[1])))],
+
   ['POST', /^\/voice\/stt$/, guarded(async (req, res, url) => {
     const mime = String(req.headers['content-type'] || 'audio/webm').split(';')[0];
     if (!/^audio\/|^video\/(mp4|webm)/.test(mime)) return json(res, 415, { error: 'Send audio.' });
@@ -172,6 +186,7 @@ const routes = [
     const secret = process.env.LOTSE_HOOK_SECRET || '';
     if (!secret || url.searchParams.get('key') !== secret) return json(res, 401, { error: 'Bad key' });
     const b = await readBody(req);
+    if (watch.hook(m[1], b)) return json(res, 200, { ok: true });
     events.emit(m[1], 'call', { status: b.status || b.event || b.type || 'update', text: b.transcript || b.text || null, speaker: b.speaker || null, simulated: false });
     return json(res, 200, { ok: true });
   }],

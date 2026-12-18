@@ -35,6 +35,7 @@ async function findTrains(fromLat, fromLon, toLat, toLon, timeIso) {
       transfers: it.transfers,
       durationMin: Math.round(it.duration / 60),
       source: live ? 'live' : 'timetable',
+      rides: rides.map(l => ({ tripId: l.tripId, name: l.routeShortName || l.displayName || l.mode, from: l.from.name, to: l.to.name, fromLL: { lat: l.from.lat, lon: l.from.lon }, toLL: { lat: l.to.lat, lon: l.to.lon }, tz: l.to.tz || 'Europe/Berlin' })),
     };
   });
 }
@@ -53,4 +54,4 @@ const FALLBACK = {
   source: 'timetable saved earlier today, live lookup failed',
 };
 
-module.exports = { findTrains, FALLBACK };
+module.exports = { findTrains, FALLBACK, hm };

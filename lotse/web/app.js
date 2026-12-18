@@ -67,7 +67,7 @@ function sleep(root) { for (const el of $$('[data-orb]', root)) { el._hw?.destro
 
 // ---------- Rendering the conversation ----------
 const threadEl = $('#thread'), hero = $('#hero');
-const STARTERS = ['My flight was cancelled', 'My train is running late', 'My ferry was cancelled', 'My bag didn’t arrive', 'I need a bed tonight'];
+const STARTERS = ['Watch my train', 'My flight was cancelled', 'My train is running late', 'My ferry was cancelled', 'My bag didn’t arrive', 'I need a bed tonight'];
 
 function save() { db.set({ thread: thread.slice(-40), state }); }
 function draw() {
@@ -119,8 +119,185 @@ function cardHTML(c, id, k) {
       <p class="fine muted">${esc(p.kind)}${p.stepFree === 'yes' ? ' · step-free' : ''}${p.open24h ? ' · open 24 h' : ''}</p>
       <div class="actions" style="margin-top:8px">${p.phone ? `<a class="btn" href="tel:${esc(String(p.phone).replace(/[^+\d]/g, ''))}">Call</a>` : ''}<a class="btn ghost" target="_blank" rel="noopener" href="https://www.openstreetmap.org/?mlat=${Number(p.lat)}&mlon=${Number(p.lon)}#map=18/${Number(p.lat)}/${Number(p.lon)}">Map</a></div></li>`).join('')}</ul>
     <p class="fine muted">Prices and free rooms aren’t on the map. Call them; closest first.</p></section>`;
+  if (c.type === 'watch') return `<section class="card watch" data-watch="${esc(c.id)}">${watchInner(c.id, c)}</section>`;
+  if (c.type === 'plan') return planHTML(c);
   if (c.type === 'location') return `<section class="card"><h3>Where are you?</h3><p class="fine">Share your location once and I’ll look near you.</p><button class="btn" data-locate>Share my location</button></section>`;
   return '';
+}
+
+// ---------- Watching a train ----------
+const watchSnap = {}, following = {}, lastIncoming = {};
+const tm = (iso, tz) => (iso ? new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: tz || 'Europe/Berlin' }) : '–');
+const MSG = { simulated: 'Simulated, not sent', calling: 'Calling…', delivered: 'Delivered', failed: 'Couldn’t reach them', none: '' };
+function watchInner(id, c) {
+  const w = { ...c, ...(watchSnap[id] || {}) };
+  const s = w.last || null, active = !['stopped', 'arrived', 'gone'].includes(w.phase);
+  const pill = !s ? '<span class="pill ok">Checking</span>' : s.cancelled ? '<span class="pill bad">Cancelled</span>' : s.arrDelay >= 20 ? `<span class="pill bad">+${s.arrDelay} min</span>` : s.arrDelay >= 1 ? `<span class="pill late">+${s.arrDelay} min</span>` : '<span class="pill ok">On time</span>';
+  const said = {
+    watching: 'I’ll call you here if it runs 20+ min late, is cancelled or a connection breaks.',
+    rescuing: 'Something’s wrong. I’m finding you a way.',
+    calling: 'I’m calling you about this.',
+    switched: 'You switched trains. I’m watching the new one until you arrive.',
+    kept: 'You’re staying on. I’m still watching.',
+    no_answer: 'You didn’t answer, so I changed nothing. Still watching.',
+    arrived: 'You’ve arrived. I re-checked your claim.',
+    stopped: 'Not watching any more.',
+    gone: 'Not watching any more: the server restarted. Tell me the train again.',
+  }[w.phase] || '';
+  const src = w.replay ? `<span class="replay-tag">Replay of real data, captured ${esc(new Date(w.replay).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))}</span>`
+    : s ? `<span class="checked">${s.live ? `Live from the operator · checked ${tm(s.checkedAt, 'Europe/Vienna')}` : 'Timetable only: no live data for this train'}</span>` : '';
+  return `<div class="row1"><h3>${w.phase === 'switched' ? 'Watching your new train' : `Watching ${esc(w.label || 'your train')}`}</h3>${pill}</div>
+    ${s ? `<div class="route-line">${esc(s.from)} ${tm(s.schedDep, s.tz)} → ${esc(s.to)} ${s.arrDelay >= 1 && !s.cancelled ? `<span class="was">${tm(s.schedArr, s.tz)}</span> ${tm(s.arr, s.tz)}` : tm(s.schedArr, s.tz)}</div>` : `<div class="route-line">${esc(w.from || '')} → ${esc(w.to || '')}</div>`}
+    ${s?.alert ? `<p class="fine">${esc(s.alert)}</p>` : ''}
+    <p class="fine">${said}</p>${src}
+    ${w.demo ? `<p class="fine muted">${esc(w.demo)}</p>` : ''}
+    <div class="actions">${w.phase === 'calling' && lastIncoming[id] ? `<button class="btn" data-pickup="${esc(id)}">Answer Lotse</button>` : ''}<a class="btn ghost" href="/log.html?id=${encodeURIComponent(id)}" target="_blank" rel="noopener">Action log</a>${active ? `<button class="btn soft" data-stopwatch="${esc(id)}">Stop</button>` : ''}</div>`;
+}
+function planHTML(c) {
+  const m = c.message;
+  return `<section class="card"><header><h3>${c.after ? 'Your new plan' : 'Who I told'}</h3>${c.saved > 0 ? `<span class="saved">${c.saved} min sooner</span>` : ''}</header>
+    ${c.after ? `<div class="plan"><span class="lbl">Was</span><span class="was">${esc(c.before.dep)} ${esc(c.before.name)} → ${esc(c.before.arr)}</span><span class="lbl">Now</span><strong>${esc(c.after.dep)} ${esc(c.after.name)} → ${esc(c.after.arr)}</strong></div>
+    <p class="fine muted">From ${esc(c.after.from)}, ${c.after.transfers ? `${c.after.transfers} change${c.after.transfers > 1 ? 's' : ''}` : 'direct'}. I didn’t buy a ticket.</p>` : ''}
+    ${m?.to ? `<div class="kv"><span>Told ${esc(m.to)}</span><span class="val fine">${MSG[m.status] || esc(m.status)}</span></div>` : ''}</section>`;
+}
+function refreshWatch(id) { for (const el of $$(`[data-watch="${CSS.escape(id)}"]`)) { el.innerHTML = watchInner(id, { id }); wire(el); } }
+
+function follow(id) {
+  if (following[id]) return;
+  const es = new EventSource(API + '/events/' + id);
+  following[id] = es;
+  const seen = () => state.seen?.[id] || '';
+  const fresh = d => { if (d.at <= seen()) return false; state.seen = { ...(state.seen || {}), [id]: d.at }; save(); return true; };
+  es.addEventListener('watch', e => { const d = JSON.parse(e.data); watchSnap[id] = { ...(watchSnap[id] || {}), phase: d.phase, last: d.state, replay: d.replay }; refreshWatch(id); });
+  es.addEventListener('incoming', e => { const d = JSON.parse(e.data); lastIncoming[id] = d; watchSnap[id] = { ...(watchSnap[id] || {}), phase: 'calling' }; refreshWatch(id); if (fresh(d)) ring(id, d); });
+  es.addEventListener('voice', e => { const d = JSON.parse(e.data); if (fresh(d)) callLine(id, d); });
+  es.addEventListener('message', e => {
+    const d = JSON.parse(e.data);
+    for (const m of thread) for (const c of m.cards || []) if (c.type === 'plan' && c.message && c.message.at === d.at) c.message = d;
+    save(); draw();
+  });
+  es.addEventListener('done', e => {
+    const d = JSON.parse(e.data);
+    watchSnap[id] = { ...(watchSnap[id] || {}), phase: d.phase };
+    refreshWatch(id);
+    if (!fresh(d)) return;
+    callDone(id, d);
+    const text = { switched: `You’re on the new train${d.outcome?.savedMin > 0 ? `, ${d.outcome.savedMin} minutes sooner` : ''}. I’m watching it until you arrive.`, kept: 'You’re staying on your train. I’m still watching.', arrived: `You’ve arrived${d.outcome?.actualDelay > 0 ? `, ${d.outcome.actualDelay} min after your original plan` : ''}. I re-checked your claim against the real arrival.`, no_answer: 'You didn’t answer, so I changed nothing. I’m still watching your train.' }[d.phase];
+    if (text) { thread.push({ role: 'lotse', id: 'w' + Date.now().toString(36), text, cards: d.cards || [] }); save(); draw(); scrollEnd(); }
+  });
+}
+
+// ---------- Lotse calls you ----------
+let call = null, ringTimer = 0, ringCtx = null;
+const speakQ = { p: Promise.resolve() };
+function sayAloud(text) {
+  speakQ.p = speakQ.p.then(() => new Promise(res => {
+    const fallback = setTimeout(res, 900 + text.length * 65);
+    try {
+      if (!('speechSynthesis' in window)) return;
+      const u = new SpeechSynthesisUtterance(text.replace(/€(\d+)/g, '$1 euros').replace(/\bmin\b/g, 'minutes'));
+      u.lang = lang; u.rate = 1.03;
+      const v = speechSynthesis.getVoices().find(v => v.lang === lang && /Samantha|Daniel|Google|Natural|Premium|Enhanced/i.test(v.name)) || speechSynthesis.getVoices().find(v => v.lang?.startsWith(lang.slice(0, 2)));
+      if (v) u.voice = v;
+      u.onend = u.onerror = () => { clearTimeout(fallback); setTimeout(res, 250); };
+      speechSynthesis.speak(u);
+    } catch {}
+  }));
+  return speakQ.p;
+}
+function ringtone(on) {
+  clearInterval(ringTimer);
+  try { navigator.vibrate?.(on ? [500, 250, 500, 250, 500] : 0); } catch {}
+  if (!on) return;
+  const burst = () => {
+    try {
+      ringCtx = ringCtx || new (window.AudioContext || window.webkitAudioContext)();
+      ringCtx.resume?.();
+      for (const [f, t0] of [[880, 0], [660, 0.18], [880, 0.5], [660, 0.68]]) {
+        const o = ringCtx.createOscillator(), g = ringCtx.createGain(), t = ringCtx.currentTime + t0;
+        o.frequency.value = f; o.type = 'sine'; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.12, t + 0.02); g.gain.linearRampToValueAtTime(0, t + 0.16);
+        o.connect(g).connect(ringCtx.destination); o.start(t); o.stop(t + 0.18);
+      }
+      navigator.vibrate?.([500, 250, 500]);
+    } catch {}
+  };
+  burst(); ringTimer = setInterval(burst, 2600);
+}
+function ring(id, d) {
+  const ov = $('#call');
+  const label = watchSnap[id]?.label || $('[data-watch] h3')?.textContent?.replace('Watching ', '') || 'your train';
+  call = { id, d, answered: false };
+  ov.hidden = false;
+  ov.innerHTML = `<div class="sheet center calling ringing" role="dialog" aria-modal="true" aria-labelledby="clt">
+    ${orbHTML('calling', 'min(48vw, 26vh, 220px)')}
+    <h2 id="clt">Lotse is calling</h2>
+    <p class="fine"><span class="glowtxt">About ${esc(label)}</span></p>
+    ${d.replay ? '<span class="replay-tag">Replay of real data</span>' : ''}
+    <div class="answers"><button class="btn ghost" data-later>Later</button><button class="btn answer" data-answer>Answer</button></div>
+  </div>`;
+  wake(ov);
+  ringtone(true);
+  document.title = 'Lotse is calling';
+  $('[data-answer]', ov).onclick = () => answerCall(id, d);
+  $('[data-answer]', ov).focus();
+  $('[data-later]', ov).onclick = closeCall;
+}
+function closeCall() { ringtone(false); document.title = 'Lotse'; try { speechSynthesis.cancel(); } catch {} speakQ.p = Promise.resolve(); const ov = $('#call'); sleep(ov); ov.hidden = true; ov.innerHTML = ''; call = null; }
+async function answerCall(id, d) {
+  ringtone(false); document.title = 'Lotse';
+  try { speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance('')); } catch {} // iOS: speaking needs this tap
+  const ov = $('#call');
+  call = { id, d, answered: true };
+  ov.innerHTML = `<div class="sheet center calling" role="dialog" aria-modal="true" aria-labelledby="clt">
+    ${orbHTML('calling', 'min(34vw, 18vh, 150px)', '0:00')}
+    <h2 id="clt">Lotse</h2>
+    ${d.replay ? '<span class="replay-tag">Replay of real data</span>' : ''}
+    <ol class="thread" data-lines aria-live="polite"></ol>
+    <div class="answers" data-opts hidden>${d.options.map(o => `<button class="btn${/^no/i.test(o) ? ' ghost' : ''}" data-opt="${esc(o)}">${esc(o)}</button>`).join('')}<button class="round ghost" data-voice aria-label="Answer by voice"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11.5" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg></button></div>
+    <button class="link" data-hang style="color:#fff">Hang up</button>
+  </div>`;
+  wake(ov);
+  const orb = $('[data-orb]', ov), t0 = Date.now();
+  call.timer = setInterval(() => { const s = Math.round((Date.now() - t0) / 1000); setOrb(orb, 'calling', `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`); }, 1000);
+  $('[data-hang]', ov).onclick = () => { clearInterval(call?.timer); closeCall(); };
+  const post = async text => {
+    $$('[data-opt]', ov).forEach(b => (b.disabled = true));
+    try { await api(`/watch/${id}/answer`, { method: 'POST', body: { text } }); } catch (e) { toast('Couldn’t answer', e.message); }
+    $$('[data-opt]', ov).forEach(b => (b.disabled = false));
+  };
+  $$('[data-opt]', ov).forEach(b => (b.onclick = () => post(b.dataset.opt)));
+  $('[data-voice]', ov).onclick = () => listen(t => post(t));
+  for (const line of d.lines) { if (!call?.answered) return; addLine('Lotse', line); await sayAloud(line); }
+  if (!call?.answered) return;
+  const opts = $('[data-opts]', ov); if (opts) opts.hidden = false;
+}
+function addLine(who, text) {
+  const box = $('#call [data-lines]');
+  if (!box) return;
+  box.insertAdjacentHTML('beforeend', `<li class="msg ${who === 'You' ? 'me' : 'lotse'}"><div class="bubble">${esc(text)}</div></li>`);
+  box.scrollTop = box.scrollHeight;
+}
+function callLine(id, d) {
+  if (!call || call.id !== id || !call.answered) return;
+  addLine(d.speaker, d.text);
+  if (d.speaker === 'Lotse') sayAloud(d.text);
+}
+async function callDone(id, d) {
+  if (!call || call.id !== id) return;
+  await speakQ.p;
+  if (!call || call.id !== id) return; // hung up meanwhile
+  const ov = $('#call'), o = d.outcome || {};
+  const opts = $('[data-opts]', ov); if (opts) opts.remove();
+  const hang = $('[data-hang]', ov); if (hang) hang.remove();
+  clearInterval(call.timer);
+  setOrb($('[data-orb]', ov), 'calm', 'Done');
+  $('.sheet', ov).insertAdjacentHTML('beforeend', `<ul class="done-list">
+    ${d.phase === 'switched' ? `<li><span>Your plan</span><strong>Updated${o.savedMin > 0 ? `, ${o.savedMin} min sooner` : ''}</strong></li>` : `<li><span>Your plan</span><strong>Unchanged</strong></li>`}
+    <li><span>Message</span><strong>${MSG[o.message] ?? esc(o.message || '')}</strong></li>
+    <li><span>Claim</span><strong>${esc(o.claim === 'none' ? 'Nothing owed yet' : o.claim || '')}</strong></li>
+  </ul><button class="btn wide" data-close>Done</button>`);
+  $('[data-close]', ov).onclick = closeCall;
+  $('[data-close]', ov).focus();
 }
 
 function findCard(ref) { const [id, k] = ref.split('-'); return thread.find(m => m.id === id)?.cards?.[+k]; }
@@ -132,6 +309,8 @@ function wire(root) {
     try { await locate(); const lastMe = [...thread].reverse().find(m => m.role === 'me'); send(lastMe ? lastMe.text : 'Find me a bed nearby'); }
     catch (e) { toast('No location', e.message); }
   }));
+  $$('[data-stopwatch]', root).forEach(b => (b.onclick = async () => { try { await api(`/watch/${b.dataset.stopwatch}/stop`, { method: 'POST' }); } catch (e) { toast('Couldn’t stop', e.message); } }));
+  $$('[data-pickup]', root).forEach(b => (b.onclick = () => lastIncoming[b.dataset.pickup] && ring(b.dataset.pickup, lastIncoming[b.dataset.pickup])));
   $$('[data-call]', root).forEach(b => (b.onclick = () => callSheet(b.dataset.call, b.dataset.who, $(`[data-callmsg="${b.dataset.call}-${b.dataset.k}"]`, root).value)));
 }
 function locate() {
@@ -170,6 +349,7 @@ async function send(text, { voice = false } = {}) {
     });
     state = reply.state || state;
     thread.push({ role: 'lotse', id, text: reply.text, cards: reply.cards, quick: reply.quick, steps });
+    for (const c of reply.cards || []) if (c.type === 'watch') { watchSnap[c.id] = { ...c }; follow(c.id); }
     if (spokenInput && reply.text) speak(reply.text);
   } catch (e) {
     thread.push({ role: 'lotse', id: 'e' + Date.now(), text: e.message, steps });
@@ -196,8 +376,9 @@ function pickMime() {
   for (const t of ['audio/webm;codecs=opus', 'audio/mp4', 'audio/ogg;codecs=opus', 'audio/webm', 'audio/aac']) if (window.MediaRecorder?.isTypeSupported?.(t)) return t;
   return '';
 }
-async function listen() {
-  if (busy) return;
+async function listen(onText) {
+  const deliver = onText || (t => send(t, { voice: true }));
+  if (busy && !onText) return;
   try { speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance('')); } catch {} // iOS: unlock speaking later
   const server = config.stt && navigator.mediaDevices?.getUserMedia && window.MediaRecorder;
   if (!server && !Rec) return toast('Voice isn’t available here', 'This browser can’t listen yet. Type instead, or try Chrome or Safari.');
@@ -229,13 +410,13 @@ async function listen() {
         close();
         try {
           const r = await api(`/voice/stt?lang=${encodeURIComponent(lang)}`, { method: 'POST', raw: blob, type: (blob.type || 'audio/webm').split(';')[0] });
-          if (r.text) send(r.text, { voice: true }); else toast('I didn’t catch that', r.note || 'Try again, a little closer.');
+          if (r.text) deliver(r.text); else toast('I didn’t catch that', r.note || 'Try again, a little closer.');
         } catch (e) { toast('Voice failed', e.message); }
       };
       rec.stop();
     } else {
       try { recog?.stop(); } catch {}
-      setTimeout(() => { close(); if (heard.trim()) send(heard, { voice: true }); else toast('I didn’t catch that', 'Try again, or type.'); }, 400);
+      setTimeout(() => { close(); if (heard.trim()) deliver(heard); else toast('I didn’t catch that', 'Try again, or type.'); }, 400);
     }
   }
   $('[data-done]', ov).onclick = done;
@@ -328,6 +509,12 @@ function menu() {
       <p class="fine">I’m an AI. I find routes, work out what you’re owed under EU rules and write your claims. I ask before I call, send or book anything, and calls are never recorded.</p>
       <p class="fine muted">${config.grok ? 'Thinking with Grok.' : 'Offline mode: I handle common trip problems. Open questions come on with the Grok key.'} Voice: ${config.stt ? 'works in every browser.' : (Rec ? 'uses this browser’s speech recognition.' : 'not available in this browser yet.')}</p>
     </section>
+    <section class="card">
+      <h3>See a rescue</h3>
+      <p class="fine">I find a real train that’s late or cancelled right now, watch it, and call you here as if you were on it.</p>
+      <button class="btn" data-demo>Show a live rescue</button>
+      ${state.watch?.id ? `<a class="btn ghost" href="/log.html?id=${encodeURIComponent(state.watch.id)}" target="_blank" rel="noopener">Action log</a>` : ''}
+    </section>
     <div class="row"><button class="btn ghost" data-new>New conversation</button><button class="btn ghost" data-wipe>Delete everything</button></div>
     <button class="btn wide" data-close>Done</button>
   </div>`;
@@ -335,6 +522,7 @@ function menu() {
   ov.onclick = e => { if (e.target === ov) close(); };
   $('[data-close]', ov).onclick = close;
   $('[data-contact]', ov).onsubmit = e => { e.preventDefault(); const f = e.currentTarget; state.contact = { name: f.name.value.trim(), phone: f.phone.value.trim() }; save(); toast('Saved', state.contact.name ? `I’ll tell ${state.contact.name} when you ask me to.` : 'Nobody to tell for now.'); close(); };
+  $('[data-demo]', ov).onclick = () => { close(); send('Show me a live rescue on a real late train'); };
   $('[data-new]', ov).onclick = () => { thread = []; state = { contact: state.contact, name: state.name, trip: state.trip }; save(); draw(); close(); };
   $('[data-wipe]', ov).onclick = () => { if (confirm('Delete the conversation, your trip and your contact from this device?')) { localStorage.removeItem(KEY); thread = []; state = {}; draw(); close(); } };
 }
@@ -349,15 +537,49 @@ const sync = () => {
 input.addEventListener('input', sync);
 input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); } });
 form.onsubmit = e => { e.preventDefault(); const t = input.value; input.value = ''; sync(); send(t); };
-mic.onclick = listen;
+mic.onclick = () => listen();
+const attach = $('#attachBtn'), fileIn = $('#fileIn');
+attach.onclick = () => fileIn.click();
+fileIn.onchange = async () => {
+  const f = fileIn.files[0]; fileIn.value = '';
+  if (!f) return;
+  try {
+    const image = await shrink(f);
+    toast('Reading your ticket', 'One moment…');
+    const r = await api('/trip/read', { method: 'POST', body: { image } });
+    if (r.error) return toast('Couldn’t read it', r.error);
+    const legs = r.legs || [];
+    const t = legs.find(l => l.mode === 'train' && l.from && l.to);
+    const msg = t ? `Watch my ${t.number || 'train'} from ${t.from} to ${t.to}${t.time ? ` at ${t.time}` : ''}`
+      : legs.length ? 'Here’s my trip: ' + legs.map(l => [l.mode, l.number, l.from && `from ${l.from}`, l.to && `to ${l.to}`, l.date, l.time].filter(Boolean).join(' ')).join('; ') : null;
+    if (!msg) return toast('Couldn’t read it', 'I found no trip on that photo. Type it instead.');
+    send(msg);
+  } catch (e) { toast('Couldn’t read it', e.message); }
+};
+function shrink(file) {
+  return new Promise((res, rej) => {
+    const img = new Image();
+    img.onload = () => { const k = Math.min(1, 1600 / Math.max(img.width, img.height)); const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(img.src); res(c.toDataURL('image/jpeg', 0.85)); };
+    img.onerror = () => rej(new Error('That file isn’t a photo I can read.'));
+    img.src = URL.createObjectURL(file);
+  });
+}
 $('#menuBtn').onclick = menu;
-$('#heroOrb canvas').addEventListener('click', () => setTimeout(listen, 250)); // tap the circle to talk (after its ripple)
+$('#heroOrb canvas').addEventListener('click', () => setTimeout(() => listen(), 250)); // tap the circle to talk (after its ripple)
 
 $('#starters').innerHTML = STARTERS.map(q => `<button class="chip" data-say="${esc(q)}">${esc(q)}</button>`).join('');
 wake(hero);
 wire(hero);
 draw();
 if (thread.length) scrollEnd();
+if (state.watch?.id) {
+  const id = state.watch.id;
+  fetch(API + '/watch/' + id).then(r => (r.ok ? r.json() : null)).then(w => {
+    watchSnap[id] = w ? { label: w.label, from: w.from, to: w.to, phase: w.phase, last: w.last, replay: w.replay ? w.capturedAt : null, demo: w.demo || null } : { phase: 'gone' };
+    refreshWatch(id);
+    if (w && !['stopped', 'arrived'].includes(w.phase)) follow(id);
+  }).catch(() => {});
+}
 
-api('/config').then(c => { config = { ...config, ...c }; draw(); if (new URLSearchParams(location.search).get('talk') === '1') listen(); }).catch(() => {});
+api('/config').then(c => { config = { ...config, ...c }; draw(); attach.hidden = !config.grok; if (new URLSearchParams(location.search).get('talk') === '1') listen(); }).catch(() => {});
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('/sw.js').catch(() => {});

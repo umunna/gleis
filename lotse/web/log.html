@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Lotse · Action log</title>
+<meta name="theme-color" content="#d9825b">
+<link rel="icon" href="/favicon.ico" sizes="32x32">
+<link rel="icon" href="/icons/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="/styles.css">
+<style>
+  .log { max-width: 1180px; margin: 0 auto; padding: calc(18px + env(safe-area-inset-top)) 20px 40px; display: flex; flex-direction: column; gap: 18px; }
+  .log > header { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .log > header h1 { font-size: clamp(1.8rem, 1.2rem + 2vw, 2.6rem); }
+  .grid { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 18px; align-items: start; }
+  @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
+  .facts { display: grid; grid-template-columns: auto 1fr; gap: 0 16px; margin: 0; }
+  .facts dt { font-size: .75rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; opacity: .7; padding: 12px 0; border-top: 1px solid var(--sand); }
+  .facts dd { margin: 0; padding: 10px 0; border-top: 1px solid var(--sand); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .facts dt:first-of-type, .facts dd:first-of-type { border-top: 0; }
+  .facts dd small { display: block; font-weight: 400; opacity: .75; }
+  .tl { list-style: none; margin: 0; padding: 0; }
+  .tl li { display: grid; grid-template-columns: 64px 1fr; gap: 12px; padding: 12px 0; border-top: 1px solid var(--sand); animation: in .32s var(--ease) both; }
+  .tl li:first-child { border-top: 0; }
+  .tl time { font-variant-numeric: tabular-nums; font-size: .875rem; opacity: .7; padding-top: 2px; }
+  .tl .what { display: flex; flex-direction: column; gap: 4px; }
+  .tl q { quotes: '“' '”'; font-style: normal; }
+  .tl .said { padding: 8px 12px; border-radius: 14px; background: var(--sand); }
+  .tl .said.you { background: var(--ink); color: #fff; }
+  .state { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; }
+  .state::before { content: ''; width: 10px; height: 10px; border-radius: 50%; background: #3d8b4f; animation: pulse 2s ease-in-out infinite; }
+  .state.off::before { background: var(--clay-deep); animation: none; }
+  .banner { background: var(--clay-deep); color: #fff; border-radius: 14px; padding: 12px 16px; font-weight: 600; }
+  .empty { opacity: .7; }
+</style>
+</head>
+<body>
+<main class="log">
+  <header>
+    <div><span class="wordmark">Lotse</span><h1>Action log</h1></div>
+    <span class="state" id="conn">Connecting</span>
+  </header>
+  <div id="banner"></div>
+  <div class="grid">
+    <section class="card"><h3>Outcome</h3><dl class="facts" id="facts"></dl></section>
+    <section class="card"><h3>Every step, with its source</h3><ol class="tl" id="tl"><li class="empty"><time></time><span>Waiting for the agent…</span></li></ol></section>
+  </div>
+  <p class="fine muted">Nothing here is staged: each line is an event the agent emitted while it worked. Money comes from EU rules worked out in code. Messages count as delivered only when the call service confirms; simulated ones say so.</p>
+</main>
+<script src="/config.js"></script>
+<script type="module" src="/log.js"></script>
+</body>
+</html>

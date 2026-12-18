@@ -4,7 +4,15 @@ const trains = require('./trains');
 
 const UA = 'Lotse/0.2 (hackathon demo)';
 
+const places = new Map(); // station names don't move: ask once per server run
 async function geocode(text) {
+  const k = String(text).trim().toLowerCase();
+  if (places.has(k)) return places.get(k);
+  const g = await geocodeLive(text);
+  if (g) places.set(k, g);
+  return g;
+}
+async function geocodeLive(text) {
   const url = new URL('https://api.transitous.org/api/v1/geocode');
   url.searchParams.set('text', String(text).slice(0, 120));
   const r = await fetch(url, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(10000) });
@@ -16,7 +24,7 @@ async function geocode(text) {
   const main = /centra|hbf|hauptbahnhof|central|station/i.test(text) ? null : stops.slice(0, 8).find(x => /centraal|centrale?|hbf|hauptbahnhof|central/i.test(x.name));
   const best = main || stops[0] || list[0];
   if (!best) return null;
-  return { name: best.name, lat: best.lat, lon: best.lon };
+  return { name: best.name, lat: best.lat, lon: best.lon, id: best.id || null };
 }
 
 async function trainsBetween(from, to, after) {

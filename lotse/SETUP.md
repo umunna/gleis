@@ -103,3 +103,20 @@ The traveller only talks to Lotse, by voice or text. There are no forms. `POST /
 **Voice on every browser.** With `XAI_API_KEY`, the app records audio (webm on Chrome, Edge and Firefox; mp4 on Safari and iPhone) and the server transcribes it with xAI (`POST https://api.grok.com/v1/stt`, model `grok-voice-transcribe-2.0`). Without the key it falls back to the browser's own speech recognition (Chrome, Edge, Safari; not Firefox). Replies to spoken questions are read aloud.
 
 **Home screen.** The site is an installable web app: manifest, icons (192, 512, maskable, Apple touch icon), favicon and an offline app shell (`sw.js`). On iPhone: Share > Add to Home Screen. On Android: the install prompt or menu > Install app. Microphone and install both need HTTPS, which Vercel and Render give you. Icons are drawn by `node tools/make-icons.js`.
+
+## Lotse watches your train and calls you (the stage demo)
+
+Tell Lotse your train ("Watch my ICE 126 from Köln to Amsterdam", or a photo of the ticket) and it follows it on live operator data (Transitous: German and Dutch trains are live; Austrian ones are timetable only). When the train is 20+ min late at your destination, cancelled, or a connection breaks, it starts on its own:
+
+1. finds faster trains from where you are (live), ranked by arrival;
+2. works out what's owed for staying on and for switching (2021/782, in code) and whether your ticket is valid on another train;
+3. calls you: in the app (it rings, you tap Answer and it speaks), or on `TRAVELLER_PHONE` once the call service is connected. Ask it anything ("what about compensation?"); say yes or no;
+4. on yes: updates your plan, tells your contact, drafts the claim, and keeps watching until you arrive, then re-checks the claim against the real arrival.
+
+Nothing is bought or submitted. A message counts as delivered only when the call service confirms; without it, the app says "Simulated, not sent".
+
+**For the stage:** in the app, open the person icon > **Show a live rescue**. Lotse finds a real long-distance train that is late or cancelled right now (it prefers one with a faster option) and runs the rescue on it. Open **Action log** on the watch card for the judges' screen: every step with its source and time, the disruption, the alternative, time saved, message and claim status.
+
+**Fallback:** `node tools/capture-replay.js` saves a real disrupted train as `fixtures/replay.json`. If live data fails on stage, Lotse replays it, labelled "Replay of real data, captured <time>" everywhere. Re-run it shortly before judging.
+
+Settings: `WATCH_THRESHOLD_MIN` (default 20), `WATCH_INTERVAL_SEC` (default 60), `TRAVELLER_PHONE`.
