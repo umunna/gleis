@@ -15,8 +15,10 @@ const db = {
   get() { try { return JSON.parse(localStorage.getItem(KEY) || '{}'); } catch { return {}; } },
   set(p) { const s = { ...db.get(), ...p }; try { localStorage.setItem(KEY, JSON.stringify(s)); } catch {} return s; },
 };
-let thread = db.get().thread || [];
-let state = db.get().state || {};
+const saved = db.get();
+const lastChat = { thread: saved.thread || [], state: saved.state || {} };
+let thread = [];
+let state = { contact: lastChat.state.contact, name: lastChat.state.name, seen: lastChat.state.seen };
 let where = null;
 let config = { stt: false, calls: 'simulated', grok: false };
 let busy = false;
@@ -658,11 +660,17 @@ $('#menuBtn').onclick = menu;
 $('#heroOrb canvas').addEventListener('click', () => setTimeout(() => listen(), 250)); // tap the circle to talk (after its ripple)
 
 $('#starters').innerHTML = STARTERS.map(q => `<button class="chip" data-say="${esc(q)}">${esc(q)}</button>`).join('');
+if (lastChat.thread.length) {
+  const back = document.createElement('button');
+  back.className = 'link resume'; back.textContent = 'Continue last chat';
+  back.onclick = () => { thread = lastChat.thread; state = { ...lastChat.state, ...state }; save(); draw(); scrollEnd(); resumeWatch(); };
+  $('#starters').after(back);
+}
 wake(hero);
 wire(hero);
 draw();
-if (thread.length) scrollEnd();
-if (state.watch?.id) {
+function resumeWatch() {
+  if (!state.watch?.id) return;
   const id = state.watch.id;
   fetch(API + '/watch/' + id).then(r => (r.ok ? r.json() : null)).then(w => {
     watchSnap[id] = w ? { label: w.label, from: w.from, to: w.to, phase: w.phase, last: w.last, replay: w.replay ? w.capturedAt : null, demo: w.demo || null } : { phase: 'gone' };

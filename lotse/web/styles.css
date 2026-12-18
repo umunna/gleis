@@ -48,6 +48,7 @@ main { flex: 1; display: flex; flex-direction: column; padding-bottom: calc(var(
 .hero[hidden] { display: none; }
 .hero .lede { font-size: clamp(1.06rem, 1rem + .5vw, 1.25rem); line-height: 1.4; max-width: 34ch; }
 .hero .chips { justify-content: center; max-width: 560px; }
+.hero .resume { font-size: .9375rem; padding: 4px 8px; margin-top: -6px; }
 
 /* ---------- The circle ---------- */
 .orb { position: relative; width: var(--size, min(62vw, 34vh, 300px)); aspect-ratio: 1; flex: none; }
