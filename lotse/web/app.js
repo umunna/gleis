@@ -296,7 +296,7 @@ async function talkLive() {
       for (const c of r.cards || []) if (c.type === 'watch') { watchSnap[c.id] = { ...c }; follow(c.id); }
       save(); draw(); scrollEnd();
     });
-    es.addEventListener('voice', e => { const d = JSON.parse(e.data); if (once(d) && d.speaker === 'Lotse') talkLine('Lotse', d.text); });
+    es.addEventListener('voice', e => { const d = JSON.parse(e.data); if (once(d) && d.speaker === 'Lotse') { talkLine('Lotse', d.text); talkNote('Lotse is listening. Just talk. Nothing is recorded.'); } });
     es.addEventListener('phonecall', e => {
       const d = JSON.parse(e.data);
       if (d.status === 'connected') talkNote('Lotse is listening. Just talk. Nothing is recorded.');
@@ -311,7 +311,7 @@ async function talkLive() {
     await room.connect(j.url, j.token);
     await room.startAudio?.();
     await room.localParticipant.setMicrophoneEnabled(true);
-    if (talk === mine) talkNote('Connected. Lotse is about to speak.');
+    if (talk === mine && !$('[data-lines] li', mine.ov)) talkNote('Connected. Lotse is about to speak.');
   } catch (e) {
     if (talk === mine) talkNote('Live voice didn’t start: ' + e.message + ' Type your question instead.');
   }
