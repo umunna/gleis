@@ -289,6 +289,17 @@ function readFacts(text, asked) {
   if (who && !/^(Me|Him|Her|Them|Lotse|The|My)$/.test(who[1])) f.contactName = who[1];
   const phone = t.match(/\+?\d[\d\s-]{7,}\d/);
   if (phone) f.contactPhone = phone[0].replace(/[\s-]+/g, ' ').trim();
+  // names come in any case ("poli +380…", "tell anna"); skip words that aren't names
+  const NOTNAME = /^(me|him|her|them|my|the|someone|somebody|everyone|lotse|you|us|it|its|it's|a|an|and|or|is|at|on|to|of|number|phone|name|names|call|tell|text|ring|inform|let|know|please|yes|yeah|yep|ok|okay|sure|no|nope|thanks|thank|friend|wife|husband|partner|mum|mom|dad|boss|his|their|that|this|just|did|i|i'm|im|already|told|gave|said|here|there|whatsapp|mobile|cell|on|via)$/i;
+  const cap = w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();
+  if (!f.contactName) {
+    const m2 = t.match(/\b(?:call|tell|text|inform|ring)\s+(?:my\s+[a-z]+\s+)?([a-zà-ÿ][a-zà-ÿ'-]+)\b/i);
+    if (m2 && !NOTNAME.test(m2[1])) f.contactName = cap(m2[1]);
+  }
+  if (!f.contactName && (phone || asked === 'tell' || asked === 'name') && !/^\s*(no|nope|nah|not really|nein)\b|\?|^\s*(how|what|why|when|where|which|who|can|could|is|are|do|does|will|should|my|i)\b/i.test(text)) {
+    const rest = text.replace(phone ? phone[0] : '', ' ').replace(/[,.;:!?()]/g, ' ').split(/\s+/).filter(w => w && !NOTNAME.test(w) && /^[a-zà-ÿ][a-zà-ÿ'-]*$/i.test(w));
+    if (rest.length >= 1 && rest.length <= 2) f.contactName = rest.map(cap).join(' ');
+  }
   if (/\b(call|tell|text|inform|let .* know)\b/i.test(low)) f.wantsCall = true;
   if (/^\s*(yes|yeah|yep|sure|ok|okay|please do|do it|ja)\b/i.test(text)) f.yes = true;
   if (/^\s*(no|nope|nah|not really|nein)\b/i.test(text)) f.no = true;
@@ -350,7 +361,7 @@ async function offlineTurn(ctx, text) {
   c.asked = null;
 
   // follow-up: telling someone
-  if (c.done && (f.wantsCall || f.contactName || prevAsked === 'tell' || (f.yes && c.offeredTell))) return tellSomeone(ctx, T, c);
+  if (c.done && (f.wantsCall || f.contactName || ((prevAsked === 'tell' || prevAsked === 'name') && (f.yes || f.contactName || f.contactPhone)) || (f.yes && c.offeredTell))) return tellSomeone(ctx, T, c);
   if (/booking site|booking\.com|airbnb|the hotel has no|overbooked/i.test(text) && (c.mode === 'stay' || !c.mode)) return bookingLetter(ctx, c);
 
   if (!c.mode) return general(ctx, T, text, f);
@@ -432,10 +443,12 @@ async function finish(ctx, T, c, reply) {
   }
   if (c.mode === 'bag') return { reply, quick: [] };
   c.offeredTell = true;
+  c.asked = 'tell';
   return { reply: reply + ' Should I tell someone you’ll be late?', quick: ['Tell Sam, +49 151 0000 0000', 'No thanks'] };
 }
 
 async function tellSomeone(ctx, T, c) {
+  if (!ctx.state.contact?.name && ctx.state.contact?.phone) { c.asked = 'name'; return { reply: `Got the number, ${ctx.state.contact.phone}. What’s their name?`, quick: [] }; }
   if (!ctx.state.contact?.name) { c.asked = 'tell'; return { reply: 'Who should I tell? Give me a name and a phone number.', quick: [] }; }
   const msg = ctx.chosen ? `${ctx.state.name || 'The traveller'}’s ${c.mode} was disrupted. New plan: the ${ctx.chosen.departure} ${ctx.chosen.name}, arriving at ${ctx.chosen.arrival}.` : `${ctx.state.name || 'The traveller'}’s ${c.mode} was disrupted. They’ll be later than planned.`;
   await T.offer_call({ message: msg });
