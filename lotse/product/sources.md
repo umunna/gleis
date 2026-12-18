@@ -70,7 +70,7 @@ Observations (inference, to check with users):
 - The maps are static images of a printed poster.
 - The home screen has room and attention to spare.
 
-## Source 4: AIM System research report (`Aim System (1).pdf`)
+## Source 4: AIM System research report (`product/research/aim-system-report.pdf`)
 
 HPI School of Design Thinking (d-school, Potsdam), "Global Design Thinking", term 2025/2026, team of four. 12 pages. It explains why the AIM prototype exists.
 
