@@ -1,11 +1,12 @@
 // Heatwave, rising from the bottom, inside the Lotse circle. A small canvas port of the
 // React Bits effect: colour bands rise, bend toward the pointer, and ripple on tap.
-const CLAY = ['#2b1a14', '#6b3420', '#a85a38', '#f0c3a8', '#fbf3ec'];
+// Ping-pong order (dark > light > dark) so no band ever jumps from cream straight back to ink.
+const CLAY = ['#2b1a14', '#6b3420', '#a85a38', '#f0c3a8', '#fbf3ec', '#f0c3a8', '#a85a38', '#6b3420'];
 const STATES = {
-  calm: { speed: 10, amp: 5, freq: 1.1 },
-  working: { speed: 34, amp: 9, freq: 1.6 },
-  calling: { speed: 22, amp: 8, freq: 1.3, surge: true },
-  listening: { speed: 18, amp: 6, freq: 1.4 },
+  calm: { speed: 7, amp: 5, freq: 0.9 },
+  working: { speed: 26, amp: 8, freq: 1.3 },
+  calling: { speed: 16, amp: 7, freq: 1.1, surge: true },
+  listening: { speed: 14, amp: 6, freq: 1.2 },
 };
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 
@@ -36,12 +37,13 @@ export function mount(canvas, { colors = CLAY, state = 'calm' } = {}) {
     const surge = target.surge ? Math.max(0, Math.sin(t * 2.6)) ** 6 : 0;
     s += dt * cur.speed * (1 + levelShown * 2 + surge * 3);
 
-    const gap = h / 4.2;
+    const gap = h / 5;
     const base = Math.floor(s / gap), frac = s - base * gap;
     const amp = cur.amp * (1 + levelShown * 3 + surge * 2) * (h / 200);
     const n = Math.ceil(h / gap) + 2;
-    const step = Math.max(4, w / 48);
+    const step = Math.max(3, w / 64);
     ctx.clearRect(0, 0, w, h);
+    ctx.filter = `blur(${Math.max(0.6, w / 260)}px)`; // soft, heat-haze edges where supported
     for (let j = n; j >= 0; j--) {
       const top = h + gap - frac - j * gap;
       const id = j - base;
@@ -49,7 +51,8 @@ export function mount(canvas, { colors = CLAY, state = 'calm' } = {}) {
       ctx.beginPath();
       ctx.moveTo(0, h);
       for (let x = 0; x <= w + step; x += step) {
-        let y = top + amp * Math.sin((x / w) * Math.PI * 2 * cur.freq + t * 1.7 + id * 1.3);
+        const a = (x / w) * Math.PI * 2 * cur.freq + t * 1.1 + id * 1.3;
+        let y = top + amp * (0.72 * Math.sin(a) + 0.28 * Math.sin(2.3 * a - t * 0.9 + id));
         const dx = (x / w - pointer.x);
         y -= pointer.nearShown * (h * 0.09) * Math.exp(-(dx * dx) / 0.02);
         for (const r of ripples) {
@@ -64,6 +67,7 @@ export function mount(canvas, { colors = CLAY, state = 'calm' } = {}) {
       ctx.closePath();
       ctx.fill();
     }
+    ctx.filter = 'none';
     while (ripples.length && t - ripples[0].t > 2.5) ripples.shift();
   }
 

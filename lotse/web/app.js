@@ -180,7 +180,7 @@ function welcome() {
     <p class="lede">Flights, trains, ferries, buses and where you sleep. I keep an eye on all of it, answer your questions on the way, and sort things out when they go wrong.</p>
     <div class="actions">
       <a class="btn wide" href="#/add">Add my trip</a>
-      <a class="btn ghost wide" href="#/help">Something’s wrong right now</a>
+      <a class="btn ghost wide" href="#/help">Rescue a trip now</a>
       <button class="link" data-look>Just look around</button>
     </div>
     <p class="fine muted">I’m an AI. I ask before I call, send or book anything. No account: your trip is saved on this device.</p>
@@ -347,7 +347,7 @@ function handoff(mode, text) {
   go('#/rights/' + mode);
 }
 
-// ---------- Something's wrong ----------
+// ---------- Rescue ----------
 function help() {
   render(`<div class="stack">
     <h1>What went wrong?</h1>
