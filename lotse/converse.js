@@ -156,7 +156,7 @@ function makeTools(ctx) {
       if (price_eur) ctx.state.fare = price_eur;
       card({ type: 'watch', id: r.id, label: w.label, from: w.from, to: w.to, phase: w.phase, last: w.last, replay: w.replay ? w.capturedAt : null, demo: w.demo || null });
       step(`Watching ${w.label}`, w.last ? (w.last.cancelled ? 'It’s cancelled.' : w.last.arrDelay >= 1 ? `${w.last.arrDelay} min late right now.` : 'On time right now.') : '', w.replay ? 'Replay of real data' : w.last?.live ? 'live' : 'timetable', !w.replay && !!w.last?.live);
-      return { watching: true, train: w.label, from: w.from, to: w.to, late_min: w.last?.arrDelay ?? null, cancelled: !!w.last?.cancelled, live: !!w.last?.live, calling_now: w.phase === 'calling' || w.phase === 'rescuing', replay: !!w.replay };
+      return { watching: true, train: w.label, from: w.from, to: w.to, late_min: w.last?.arrDelay ?? null, cancelled: !!w.last?.cancelled, live: !!w.last?.live, calling_now: w.phase === 'calling' || w.phase === 'rescuing' || !!w.replay, replay: !!w.replay };
     },
 
     async offer_call({ message }) {

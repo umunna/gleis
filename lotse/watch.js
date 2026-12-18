@@ -155,18 +155,26 @@ async function start({ train, from, to, time, contact, priceEur, name, demo }) {
 }
 
 // A real train that is late or cancelled right now, for the stage. Labelled as such.
+// Only a train that is still late at its destination starts the call: a train late at one
+// station can catch up on the way, and then there is no rescue to show.
 async function startDemo({ contact, priceEur } = {}) {
-  const found = await findLateTrain().catch(() => null);
-  if (found) {
+  const candidates = await findLateTrains().catch(() => []);
+  for (const found of candidates.slice(0, 3)) {
     const demo = `${found.name} from ${found.from} is really ${found.cancelled ? 'cancelled' : `${found.delay} min late`} right now. I picked it so you can watch a rescue on live data.`;
     const r = await start({ train: found.name, from: found.from, to: found.to, time: found.dep, contact, priceEur, demo });
-    if (!r.error) return r;
+    if (r.error) continue;
+    const w = watches.get(r.id);
+    if (w && w.phase !== 'watching') return r; // the rescue started: Lotse is calling
+    if (w) { clearInterval(w.timer); watches.delete(w.id); } // caught up on the way: try the next one
   }
   return startReplay({ contact, priceEur });
 }
 
 // Looks across big stations for a long-distance train that is 20+ minutes late or cancelled.
-async function findLateTrain() {
+async function findLateTrain() { return (await findLateTrains())[0] || null; }
+
+// Candidates, best first: cancelled, or late with a faster train, then the rest.
+async function findLateTrains() {
   const found = [];
   const stations = ['Köln Hbf', 'Frankfurt (Main) Hauptbahnhof', 'Hamburg Hbf', 'Hannover Hbf', 'Berlin Hauptbahnhof', 'München Hbf', 'Mannheim Hbf', 'Nürnberg Hbf', 'Amsterdam Centraal', 'Utrecht Centraal'];
   for (const q of stations) {
@@ -190,7 +198,7 @@ async function findLateTrain() {
     const alts = await trains.findTrains(c.fromLL.lat, c.fromLL.lon, c.toLL.lat, c.toLL.lon, new Date().toISOString()).catch(() => []);
     return { c, faster: c.cancelled || alts.some(r => r.name !== c.name && new Date(r.departureIso) < late && r.transfers <= 2) };
   }));
-  return (scored.find(x => x.faster) || scored[0] || {}).c || null;
+  return [...scored.filter(x => x.faster), ...scored.filter(x => !x.faster)].map(x => x.c);
 }
 
 // The labelled fallback: real data captured earlier, replayed through the same rescue.

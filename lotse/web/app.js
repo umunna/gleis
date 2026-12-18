@@ -21,6 +21,7 @@ let where = null;
 let config = { stt: false, calls: 'simulated', grok: false };
 let busy = false;
 let spokenInput = false;
+let talking = false; // a spoken back-and-forth: listen again after each spoken answer
 
 async function api(path, { method = 'GET', body, raw, type } = {}) {
   const key = db.get().key;
@@ -232,6 +233,7 @@ function ringtone(on) {
   burst(); ringTimer = setInterval(burst, 2600);
 }
 function ring(id, d) {
+  talking = false;
   const ov = $('#call');
   const label = watchSnap[id]?.label || $('[data-watch] h3')?.textContent?.replace('Watching ', '') || 'your train';
   call = { id, d, answered: false };
@@ -391,6 +393,7 @@ async function send(text, { voice = false } = {}) {
   text = String(text || '').trim();
   if (!text || busy) return;
   busy = true; spokenInput = voice;
+  if (!voice) talking = false;
   try { speechSynthesis.cancel(); } catch {}
   thread.push({ role: 'me', text, voice });
   draw(); save();
@@ -415,9 +418,10 @@ async function send(text, { voice = false } = {}) {
     state = reply.state || state;
     thread.push({ role: 'lotse', id, text: reply.text, cards: reply.cards, quick: reply.quick, steps });
     for (const c of reply.cards || []) if (c.type === 'watch') { watchSnap[c.id] = { ...c }; follow(c.id); }
-    if (spokenInput && reply.text) speak(reply.text);
+    if (spokenInput && reply.text) sayAloud(reply.text).then(() => { if (talking && !busy && !call && document.visibilityState === 'visible') listen(); });
   } catch (e) {
     thread.push({ role: 'lotse', id: 'e' + Date.now(), text: e.message, steps });
+    talking = false;
   }
   sleep(work); busy = false;
   draw(); save(); scrollEnd();
@@ -444,6 +448,7 @@ function pickMime() {
 async function listen(onText) {
   const deliver = onText || (t => send(t, { voice: true }));
   if (busy && !onText) return;
+  if (!onText) talking = true;
   try { speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance('')); } catch {} // iOS: unlock speaking later
   const server = config.stt && navigator.mediaDevices?.getUserMedia && window.MediaRecorder;
   if (!server && !Rec) return toast('Voice isn’t available here', 'This browser can’t listen yet. Type instead, or try Chrome or Safari.');
@@ -454,15 +459,17 @@ async function listen(onText) {
     <h2 id="lt">I’m listening</h2>
     <p class="live-text" data-live>Tell me what’s happening.</p>
     <span class="timer" data-timer>0:00</span>
-    <div class="row"><button class="btn ghost" data-cancel>Cancel</button><button class="btn" data-done>Done</button></div>
+    <div class="row"><button class="btn ghost" data-cancel>${onText ? 'Cancel' : 'Stop talking'}</button><button class="btn" data-done>Done</button></div>
   </div>`;
   wake(ov);
   const orb = $('[data-orb]', ov), live = $('[data-live]', ov), timerEl = $('[data-timer]', ov);
-  let stream, rec, recog, ac, raf, chunks = [], finished = false, heard = '';
+  let stream, rec, recog, ac, raf, chunks = [], finished = false, heard = '', spoke = false, loudAt = 0, quiet = 0;
   const t0 = Date.now();
+  const silent = () => { if (!spoke && !finished) { talking = false; cancel(); toast('Stopped listening', 'Tap the mic to talk again.'); } };
+  const hush = setTimeout(silent, 9000); // nothing said: end the conversation
   const tick = setInterval(() => { const s = Math.round((Date.now() - t0) / 1000); timerEl.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; if (s >= 60) done(); }, 250);
-  const close = () => { clearInterval(tick); cancelAnimationFrame(raf); stream?.getTracks().forEach(t => t.stop()); ac?.close().catch(() => {}); sleep(ov); ov.hidden = true; ov.innerHTML = ''; document.removeEventListener('keydown', onKey); };
-  const cancel = () => { finished = true; try { rec?.stop(); recog?.abort(); } catch {} close(); };
+  const close = () => { clearInterval(tick); clearTimeout(hush); clearTimeout(quiet); cancelAnimationFrame(raf); stream?.getTracks().forEach(t => t.stop()); ac?.close().catch(() => {}); sleep(ov); ov.hidden = true; ov.innerHTML = ''; document.removeEventListener('keydown', onKey); };
+  const cancel = () => { finished = true; talking = false; try { rec?.stop(); recog?.abort(); } catch {} close(); };
   const onKey = e => { if (e.key === 'Escape') cancel(); };
   document.addEventListener('keydown', onKey);
   async function done() {
@@ -475,13 +482,13 @@ async function listen(onText) {
         close();
         try {
           const r = await api(`/voice/stt?lang=${encodeURIComponent(lang)}`, { method: 'POST', raw: blob, type: (blob.type || 'audio/webm').split(';')[0] });
-          if (r.text) deliver(r.text); else toast('I didn’t catch that', r.note || 'Try again, a little closer.');
+          if (r.text) deliver(r.text); else { talking = false; toast('I didn’t catch that', r.note || 'Try again, a little closer.'); }
         } catch (e) { toast('Voice failed', e.message); }
       };
       rec.stop();
     } else {
       try { recog?.stop(); } catch {}
-      setTimeout(() => { close(); if (heard.trim()) deliver(heard); else toast('I didn’t catch that', 'Try again, or type.'); }, 400);
+      setTimeout(() => { close(); if (heard.trim()) deliver(heard); else { talking = false; toast('I didn’t catch that', 'Try again, or type.'); } }, 400);
     }
   }
   $('[data-done]', ov).onclick = done;
@@ -498,13 +505,20 @@ async function listen(onText) {
         ac = new (window.AudioContext || window.webkitAudioContext)();
         const an = ac.createAnalyser(); an.fftSize = 512; ac.createMediaStreamSource(stream).connect(an);
         const buf = new Uint8Array(an.fftSize);
-        const loop = () => { an.getByteTimeDomainData(buf); let s = 0; for (const b of buf) s += ((b - 128) / 128) ** 2; orb._hw?.level(Math.min(1, Math.sqrt(s / buf.length) * 6)); raf = requestAnimationFrame(loop); };
+        const loop = () => {
+          an.getByteTimeDomainData(buf); let s = 0; for (const b of buf) s += ((b - 128) / 128) ** 2;
+          const v = Math.min(1, Math.sqrt(s / buf.length) * 6); orb._hw?.level(v);
+          const now = Date.now();
+          if (v > 0.15) { spoke = true; loudAt = now; }
+          if (spoke && now - loudAt > 1300 && now - t0 > 1500) return done(); // a pause: your turn is over
+          raf = requestAnimationFrame(loop);
+        };
         loop();
       } catch {}
-      live.textContent = 'Speak, then tap Done.';
+      live.textContent = 'Talk. I answer when you pause.';
     } else {
       recog = new Rec(); recog.lang = lang; recog.interimResults = true; recog.continuous = true;
-      recog.onresult = e => { heard = [...e.results].map(r => r[0].transcript).join(' '); live.textContent = heard; orb._hw?.level(0.6); setTimeout(() => orb._hw?.level(0.15), 180); };
+      recog.onresult = e => { heard = [...e.results].map(r => r[0].transcript).join(' '); spoke = true; live.textContent = heard; orb._hw?.level(0.6); setTimeout(() => orb._hw?.level(0.15), 180); clearTimeout(quiet); quiet = setTimeout(done, 1500); };
       recog.onerror = e => { if (finished) return; finished = true; close(); toast('Voice stopped', e.error === 'not-allowed' ? 'Allow the microphone to talk to me.' : 'Try again, or type.'); };
       recog.onend = () => { if (!finished) done(); };
       recog.start();
